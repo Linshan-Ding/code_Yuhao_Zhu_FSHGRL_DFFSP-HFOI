@@ -5,6 +5,9 @@ Model mode -- load a checkpoint and run complete episodes on benchmark instances
     python eval.py --ckpt result/<run>/best_greedy_checkpoint.pt --decode both --episodes 10 \\
                    --method ours --run-id run1 --out result/<run>/eval_results.csv
 
+``--ckpt`` also takes the exported policy of a run (``result/<method>/run<k>/policy.pt``, written by
+``tools/export_policy.py``: the weights and the configuration of the validation-selected checkpoint).
+
 Collect mode -- gather the end-of-training incumbents of per-instance runs (fixed_set_final.csv)::
 
     python eval.py --collect "result/ours/*/run*/fixed_set_final.csv" --method ours --out result/eval_ours.csv

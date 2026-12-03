@@ -11,6 +11,7 @@ former ``train_curve.py``. All functions return the figure and write ``<stem>.pd
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Sequence
 
@@ -45,6 +46,10 @@ METHOD_STYLE = {
     "rrc": (OI["sky"], (0, (3, 1, 1, 1)), "v"),
 }
 RULE_LIKE = {"fifo", "mor", "mwkr", "random", "rrc"}       # drawn with hollow markers in scatter plots
+# Neutral tones of the figures in which one method is the subject and the row label or the panel title names the
+# others: CONTEXT for the compared learned method, MUTED for the rules. Both keep a colour difference of at
+# least 15 (OKLab x 100) to the blue of the proposed method and a contrast of at least 3:1 on white.
+CONTEXT, MUTED = "#4D4D4D", "#8C8C8C"
 
 
 def use_scifig(width_mm: float = 84, height_mm: float = 52) -> None:
@@ -468,6 +473,151 @@ def plot_method_boxplot(frame: pd.DataFrame, methods: Sequence[str], metric: str
         patch.set(facecolor=colour + "33", edgecolor=colour, lw=0.8)
     ax.set_xticks(range(1, len(methods) + 1), [labels.get(m, m) for m in methods])
     ax.set_ylabel(ylabel)
+    if out_stem:
+        save(fig, out_stem)
+    return fig
+
+
+# ------------------------------------------------------------ seed replication
+
+def _run_columns(frame: pd.DataFrame) -> list:
+    return sorted((c for c in frame.columns if re.fullmatch(r"run\d+", str(c))), key=lambda c: int(c[3:]))
+
+
+def plot_seed_dots(summary: pd.DataFrame, out_stem=None, reference: str = "ours", labels: dict | None = None,
+                   width_mm: float = 120, height_mm: float | None = None, xlabel: str = "Mean fulfillment rate"):
+    """Run means of every method on one tier (rows of result/seeds/seed_summary.csv for one tier and decoding):
+    one row per method, ordered by the mean over the runs with the largest at the top. A learned method shows
+    the range of its runs (thin segment), every run (dot) and the mean over the runs (tick); a rule has no
+    training run and shows one hollow marker. The reference method takes the blue of the other figures and the
+    remaining methods neutral tones, because the row labels identify the methods."""
+    labels = labels or {}
+    runs = _run_columns(summary)
+    data = summary.sort_values("mean", ascending=True).reset_index(drop=True)
+    use_scifig(width_mm, height_mm if height_mm is not None else 14 + 4.6 * len(data))
+    fig, ax = plt.subplots()
+    for position, row in data.iterrows():
+        method = str(row["method"])
+        if str(row.get("kind", "learned")) == "rule":
+            ax.scatter([row["mean"]], [position], s=16, facecolors="none", edgecolors=MUTED, linewidths=0.9, zorder=3)
+            continue
+        colour = OI["blue"] if method == reference else CONTEXT
+        values = [float(row[c]) for c in runs if pd.notna(row.get(c))]
+        if len(values) > 1:
+            ax.hlines(position, min(values), max(values), color=colour, lw=1.0, zorder=2)
+        ax.scatter(values, [position] * len(values), s=15, color=colour, edgecolors="white", linewidths=0.5, zorder=3)
+        ax.vlines(row["mean"], position - 0.3, position + 0.3, color=colour, lw=1.3, zorder=4)
+    ax.set_yticks(range(len(data)), [labels.get(m, m) for m in data["method"]])
+    ax.set_ylim(-0.7, len(data) - 0.3)
+    ax.set_xlabel(xlabel)
+    ax.grid(axis="y", visible=False)
+    ax.tick_params(axis="y", length=0)
+    from matplotlib.lines import Line2D
+
+    handles = [Line2D([], [], color=CONTEXT, marker="o", ls="", markersize=3.6, markeredgecolor="white",
+                      markeredgewidth=0.5, label="Training run (seed)"),
+               Line2D([], [], color=CONTEXT, marker="|", ls="", markersize=7, markeredgewidth=1.3,
+                      label="Mean of the runs")]
+    if (data.get("kind", pd.Series(dtype=str)) == "rule").any():
+        handles.append(Line2D([], [], color=MUTED, marker="o", ls="", markersize=4, markerfacecolor="none",
+                              markeredgewidth=0.9, label="Dispatching rule"))
+    ax.legend(handles=handles, loc="lower right")
+    if out_stem:
+        save(fig, out_stem)
+    return fig
+
+
+def _block_series(blocks: pd.DataFrame, method: str) -> pd.DataFrame:
+    part = blocks[blocks["method"] == method].sort_values("block_start")
+    return part.assign(x=(part["block_start"] + part["block_end"]) / 2.0)
+
+
+def _mark_window(axis, window, text: str | None = "window of the readout") -> None:
+    """Light band over the iterations of the training-pool readout, with its name at the top of the band."""
+    if not window:
+        return
+    axis.axvspan(window[0], window[1], color="black", alpha=0.05, lw=0, zorder=0)
+    if text:
+        axis.text((window[0] + window[1]) / 2.0, 0.985, text, transform=axis.get_xaxis_transform(), ha="center",
+                  va="top", fontsize=7)
+
+
+def plot_seed_curves(blocks: pd.DataFrame, methods: Sequence[str], out_stem=None, labels: dict | None = None,
+                     window=None, width_mm: float = 120, height_mm: float = 72,
+                     ylabel: str = "Greedy fulfillment rate on the pool instance"):
+    """Training-pool curves of a few methods on one axis (rows of result/seeds/seed_training_curve.csv): per
+    method the mean over the runs of the block means (line, in the style of the method) and the range of the runs
+    (band). ``window`` shades the iterations of the readout. The legend sits below the axes, so it covers no
+    curve. Meant for up to four methods, the 2 x 2 design of the fluid guidance; for more methods use
+    ``plot_seed_curve_panels``."""
+    labels = labels or {}
+    use_scifig(width_mm, height_mm)
+    fig, ax = plt.subplots()
+    for index, method in enumerate(methods):
+        part = _block_series(blocks, method)
+        if part.empty:
+            continue
+        colour, linestyle, _ = style_of(method, index)
+        if part["n_runs"].max() > 1:
+            ax.fill_between(part["x"], part["min"], part["max"], color=colour, alpha=0.15, lw=0)
+        ax.plot(part["x"], part["mean"], color=colour, ls=linestyle, lw=1.2, label=labels.get(method, method))
+    _mark_window(ax, window)
+    ax.set_xlabel("Iteration")
+    ax.set_ylabel(ylabel)
+    ax.set_xlim(float(blocks["block_start"].min()), float(blocks["block_end"].max()))
+    ax.margins(y=0.12)
+    handles, names = ax.get_legend_handles_labels()
+    fig.legend(handles, names, loc="lower center", ncol=len(handles), frameon=False, fontsize=7,
+               bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handlelength=2.6, handletextpad=0.5)
+    fig.tight_layout(rect=(0.0, 0.07, 1.0, 1.0))
+    if out_stem:
+        save(fig, out_stem)
+    return fig
+
+
+def plot_seed_curve_panels(blocks: pd.DataFrame, reference: str, comparators: Sequence[str], out_stem=None,
+                           labels: dict | None = None, window=None, ncols: int = 2, width_mm: float = 181,
+                           panel_height_mm: float = 44, ylabel: str = "Greedy fulfillment rate"):
+    """One small panel per compared method: the training-pool curve of the reference method (blue, solid) against
+    that of the method named in the panel title (neutral, dashed), each as the mean over the runs with the range
+    of the runs as a band. The panels share both axes, so their heights compare directly."""
+    labels = labels or {}
+    comparators = [m for m in comparators if (blocks["method"] == m).any()]
+    if not comparators:
+        return None
+    ncols = max(1, min(ncols, len(comparators)))
+    nrows = math.ceil(len(comparators) / ncols)
+    use_scifig(width_mm, 12 + panel_height_mm * nrows)
+    fig, axes = plt.subplots(nrows, ncols, sharex=True, sharey=True, squeeze=False)
+    ref = _block_series(blocks, reference)
+    flat = list(axes.ravel())
+    for letter, axis, comparator in zip("abcdefghijkl", flat, comparators):
+        part = _block_series(blocks, comparator)
+        for frame, colour, linestyle in ((part, CONTEXT, "--"), (ref, OI["blue"], "-")):
+            if frame.empty:
+                continue
+            if frame["n_runs"].max() > 1:
+                axis.fill_between(frame["x"], frame["min"], frame["max"], color=colour, alpha=0.15, lw=0)
+            axis.plot(frame["x"], frame["mean"], color=colour, ls=linestyle, lw=1.1)
+        _mark_window(axis, window, text=None)
+        axis.set_title(f"({letter}) {labels.get(comparator, comparator)}", loc="left", fontsize=8)
+        axis.set_xlim(float(blocks["block_start"].min()), float(blocks["block_end"].max()))
+    for axis in flat[len(comparators):]:
+        axis.set_visible(False)
+    for axis in axes[-1]:
+        axis.set_xlabel("Iteration")
+    for row in axes:
+        row[0].set_ylabel(ylabel)
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    handles = [Line2D([], [], color=OI["blue"], ls="-", lw=1.1, label=labels.get(reference, reference)),
+               Line2D([], [], color=CONTEXT, ls="--", lw=1.1, label="Method named in the panel title")]
+    if window:
+        handles.append(Patch(facecolor="black", alpha=0.05, edgecolor="none", label="Window of the readout"))
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False, fontsize=7,
+               bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handletextpad=0.5)
+    fig.tight_layout(rect=(0.0, 0.045 if nrows > 1 else 0.1, 1.0, 1.0))
     if out_stem:
         save(fig, out_stem)
     return fig

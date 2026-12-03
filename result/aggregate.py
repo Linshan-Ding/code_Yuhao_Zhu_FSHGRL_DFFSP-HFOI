@@ -12,7 +12,8 @@ fulfilment rate and the gap), ``paired_tests.csv`` (Table 11 layout against ``--
 tier, benchmark by default), ``ablation_results.csv``, ``advantage_table.csv``, ``friedman.csv``,
 ``conv_<method>.csv`` (convergence curves: the validation objective of ``result/<method>/run*/val_curve.csv``
 averaged over the validation instances and runs in the generalisation layout, the incumbent objective of
-``curve.csv`` in the per-instance layout), and:
+``curve.csv`` in the per-instance layout; ``--runs`` names the run folders that enter, so that the base
+experiment stays apart from the additional runs of the seed replication, see ``result/seeds.py``), and:
 ``integer_check.csv`` (every (instance, method, decode) group: S x n_episodes x mean eta must be an integer,
 the count of on-time orders; a violation aborts the aggregation) and ``generalization.csv`` (zero-shot
 results per method and evaluation tier: K runs, mean +- std of eta, completed_mean, the best deterministic
@@ -34,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from result.csvio import write_csv_stable  # noqa: E402
 from result.plot import aggregate_curves  # noqa: E402
 from result.stats import (ABLATION_METHODS, DETERMINISTIC_RULE_METHODS, DRL_METHODS, RULE_METHODS,  # noqa: E402
                           ablation_table, advantage_table, friedman, paired_table, summarize)
@@ -42,7 +44,7 @@ INTEGER_TOL = 1e-9
 
 
 EXCLUDE_ENV = "FSHGRL_EXCLUDE_METHODS"       # comma-separated method ids left out of every table, test and figure
-SCRATCH_DIRS = {"smoke", "pilot", "rules", "sensitivity", "milp", "__pycache__"}   # result/ folders that are not methods
+SCRATCH_DIRS = {"smoke", "pilot", "rules", "sensitivity", "milp", "seeds", "__pycache__"}   # result/ folders that are not methods
 
 
 def excluded_methods() -> set:
@@ -145,13 +147,16 @@ def generalization_table(points: pd.DataFrame, rules=DETERMINISTIC_RULE_METHODS)
     return pd.DataFrame(rows)
 
 
-def aggregate(eval_path: Path, out_dir: Path, reference: str = "ours", paired_tier: str = "benchmark") -> dict:
+def aggregate(eval_path: Path, out_dir: Path, reference: str = "ours", paired_tier: str = "benchmark",
+              runs=None) -> dict:
+    """``runs``: names of the run folders (``run1``, ...) whose curves enter ``conv_<method>.csv``; None = all."""
+    keep_runs = {str(r) if str(r).startswith("run") else f"run{r}" for r in runs} if runs else None
     raw = load_eval_results(eval_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     written = {}
 
     check = integer_check(raw)
-    check.to_csv(out_dir / "integer_check.csv", index=False)
+    write_csv_stable(check, out_dir / "integer_check.csv")
     written["integer_check"] = out_dir / "integer_check.csv"
     if not check.empty and not check["ok"].all():
         bad = check[~check["ok"]]
@@ -162,11 +167,11 @@ def aggregate(eval_path: Path, out_dir: Path, reference: str = "ours", paired_ti
     all_points = point_estimates(raw)
     summary = pd.concat([summarize(all_points, metric="fulfillment_rate"), summarize(all_points, metric="gap")],
                         ignore_index=True)
-    summary.to_csv(out_dir / "stats_summary.csv", index=False)
+    write_csv_stable(summary, out_dir / "stats_summary.csv")
     written["stats_summary"] = out_dir / "stats_summary.csv"
 
     generalization = generalization_table(all_points)
-    generalization.to_csv(out_dir / "generalization.csv", index=False)
+    write_csv_stable(generalization, out_dir / "generalization.csv")
     written["generalization"] = out_dir / "generalization.csv"
 
     # paired statistics, ablation and advantage tables on one tier (the 15 benchmark configurations of the paper)
@@ -177,13 +182,13 @@ def aggregate(eval_path: Path, out_dir: Path, reference: str = "ours", paired_ti
                    if (frame["method"] == m).any()]
     if (frame["method"] == reference).any() and comparators:
         paired = paired_table(frame, reference, comparators, metric="fulfillment_rate", decimals=4)
-        paired.to_csv(out_dir / "paired_tests.csv", index=False)
+        write_csv_stable(paired, out_dir / "paired_tests.csv")
         written["paired_tests"] = out_dir / "paired_tests.csv"
         ablation = ablation_table(frame, methods=(reference,) + tuple(ABLATION_METHODS))
-        ablation.to_csv(out_dir / "ablation_results.csv", index=False)
+        write_csv_stable(ablation, out_dir / "ablation_results.csv")
         written["ablation_results"] = out_dir / "ablation_results.csv"
         advantage = advantage_table(frame, reference)
-        advantage.to_csv(out_dir / "advantage_table.csv", index=False)
+        write_csv_stable(advantage, out_dir / "advantage_table.csv")
         written["advantage_table"] = out_dir / "advantage_table.csv"
         methods = [reference] + comparators
         matrix = frame.pivot_table(index="instance_id", columns="method", values="fulfillment_rate", aggfunc="mean")
@@ -195,20 +200,23 @@ def aggregate(eval_path: Path, out_dir: Path, reference: str = "ours", paired_ti
             table["statistic"] = result["statistic"]
             table["p_value"] = result["p_value"]
             table["n_instances"] = result["n_blocks"]
-            table.to_csv(out_dir / "friedman.csv", index=False)
+            write_csv_stable(table, out_dir / "friedman.csv")
             written["friedman"] = out_dir / "friedman.csv"
 
     for method_dir in sorted(p for p in out_dir.iterdir()
                              if p.is_dir() and p.name not in SCRATCH_DIRS and not p.name.startswith(("pilot_", "test_"))):
-        val_runs = sorted(glob.glob(str(method_dir / "run*" / "val_curve.csv")))      # generalisation layout
+        def selected(paths: list) -> list:
+            return [p for p in paths if keep_runs is None or Path(p).parent.name in keep_runs]
+
+        val_runs = selected(sorted(glob.glob(str(method_dir / "run*" / "val_curve.csv"))))    # generalisation layout
         if val_runs:                     # validation objective (mean over the validation instances) per epoch
             conv = aggregate_curves([Path(p).parent for p in val_runs], key="obj", filename="val_curve.csv")
         else:                            # per-instance layout: incumbent objective of the training instance
-            run_dirs = sorted(glob.glob(str(method_dir / "*" / "run*" / "curve.csv")))
+            run_dirs = selected(sorted(glob.glob(str(method_dir / "*" / "run*" / "curve.csv"))))
             if not run_dirs:
                 continue
             conv = aggregate_curves([Path(p).parent for p in run_dirs], key="obj_best")
-        conv.to_csv(out_dir / f"conv_{method_dir.name}.csv", index=False)
+        write_csv_stable(conv, out_dir / f"conv_{method_dir.name}.csv")
         written[f"conv_{method_dir.name}"] = out_dir / f"conv_{method_dir.name}.csv"
     return written
 
@@ -222,6 +230,8 @@ def main() -> None:
                         help="tier of the paired tests, ablation and advantage tables (all tiers when absent)")
     parser.add_argument("--exclude-methods", nargs="*", default=None,
                         help=f"method ids left out of every product (also read from {EXCLUDE_ENV})")
+    parser.add_argument("--runs", nargs="*", default=None,
+                        help="run folders whose curves enter conv_<method>.csv (run1 run2 ...; default: all)")
     args = parser.parse_args()
     if args.exclude_methods:
         os.environ[EXCLUDE_ENV] = ",".join(str(m) for m in args.exclude_methods)
@@ -231,7 +241,7 @@ def main() -> None:
     out_dir = out_dir if out_dir.is_absolute() else ROOT / out_dir
     if not eval_path.exists():
         raise SystemExit(f"[FAIL] {eval_path} not found: run scripts/run_07_eval_main.py first")
-    written = aggregate(eval_path, out_dir, args.reference, args.paired_tier)
+    written = aggregate(eval_path, out_dir, args.reference, args.paired_tier, runs=args.runs)
     for name, path in written.items():
         print(f"[AGGREGATE] {name}: {path}")
 

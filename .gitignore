@@ -7,6 +7,8 @@ venv/
 ._*
 *.pt
 *.pth
+# the validation-selected policy of a run, exported without the optimiser state (tools/export_policy.py), is kept
+!result/*/run*/policy.pt
 *.log
 .pytest_cache/
 # scratch outputs of the smoke test, the pilot gate, the tests and the profilers

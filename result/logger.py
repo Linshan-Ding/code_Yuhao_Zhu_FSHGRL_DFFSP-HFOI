@@ -19,6 +19,7 @@ Objective convention: ``obj = 1 - fulfilment rate`` (minimised), see ``result/me
 from __future__ import annotations
 
 import csv
+import hashlib
 import math
 import subprocess
 import time
@@ -232,6 +233,31 @@ def git_commit_hash(root: Path) -> str:
         return output.stdout.strip() or "unknown"
     except Exception:
         return "unknown"
+
+
+FINGERPRINT_FILES = ("train.py", "rollout.py", "eval.py", "result/validation.py", "result/metrics.py")
+FINGERPRINT_DIRS = ("agent", "environment", "data", "configs")        # every *.py below these folders
+
+
+def fingerprint_files(root: Path) -> list:
+    """Source files that determine what a training or evaluation run computes, as sorted relative paths: the
+    entry points, the validation tracker, the metrics and the Python modules of agent/, environment/, data/
+    and configs/ (the YAML values themselves are recorded in the snapshot as train_paras and model_paras)."""
+    root = Path(root)
+    files = [root / name for name in FINGERPRINT_FILES if (root / name).exists()]
+    for folder in FINGERPRINT_DIRS:
+        files += [path for path in (root / folder).rglob("*.py") if "__pycache__" not in path.parts]
+    return sorted({path.relative_to(root).as_posix() for path in files})
+
+
+def code_fingerprint(root: Path) -> str:
+    """SHA-256 over ``fingerprint_files`` (path and content, line endings normalised): one value per state of
+    the code, the same on every machine and for a checkout without git. Recorded in config_snapshot.yaml."""
+    digest = hashlib.sha256()
+    for name in fingerprint_files(root):
+        content = (Path(root) / name).read_bytes().replace(b"\r\n", b"\n")
+        digest.update(name.encode("utf-8") + b"\0" + content + b"\0")
+    return digest.hexdigest()
 
 
 def write_yaml(path: Path, data: dict) -> None:

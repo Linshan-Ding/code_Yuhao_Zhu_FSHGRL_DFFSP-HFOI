@@ -40,4 +40,16 @@
 19. **rollout 设备**：采集固定在 CPU（规避 Windows 显卡驱动 TDR 重启），PPO 更新在 `cuda:0`（不可用时 CPU）。
 20. **多进程采集**：`env.collector_workers > 0` 时各 worker 进程独立求解 HiGHS，数值与进程内路径逐位一致
     （`tests/test_collector.py`）；DQN / DDQN 的采集器与贪心评估仍在训练进程内，该键对它们无效。
-21. **检查点不入库**：`result/` 中的记录不含 `*.pt`，重跑评测（`run_07`、`run_10`）需先重新训练。
+21. **检查点不入库**：`result/` 中的记录不含训练检查点。种子复现实验的 run 在评测后把评测所用的策略导出为 `policy.pt`
+    并入库（权重与配置，不含优化器状态；`eval.py --ckpt` 可直接读取），据此可不重训而重复评测；run 1 只有评测记录，
+    重跑它的评测（`run_07`、`run_10`）需先重新训练。`run_07` 与 `run_10` 遇到已有的评测记录时原样保留，不要求检查点。
+22. **run 与种子**：`result/<method>/run<k>/` 一律用种子 k（`scripts/_bootstrap.py` `run_seed`），写入快照；训练脚本对每个作业
+    都显式传 `--seed`（`train.py` 不带参数时的缺省种子为 42，脚本不依赖它）。
+23. **完成判定**：训练器在 `finally` 中写 `train_meta.yaml`，被中断或出错的 run 也有该文件；脚本按 `stop_reason`
+    （`max_iterations` / `early_stop`）判断完成，其余情况重新执行命令时从 `last_checkpoint.pt` 续训。
+24. **续训不是逐位复现**：续训时随机数流从种子重新开始，HSDDQN 的回放缓冲不随检查点保存；续训的 run 仍是该种子下的一次
+    有效训练，`train_meta.yaml` 的 `start_iteration` 与 `result/seeds/runs.csv` 的 `resumed` 记录了这一点。
+25. **代码指纹**：快照的 `git_commit` 在没有 git 的检出里为 `unknown`；`code_fingerprint` 是训练与评测代码文件的 SHA-256
+    （`result/logger.py`，换行符归一），与是否有 git 无关，`python tools/code_fingerprint.py` 可在任何检出上重算。
+26. **合并文件的浮点末位**：读入再写出 CSV 时，不同 pandas 版本可能改变浮点数最后一位的写法；合并与聚合脚本经
+    `result/csvio.py` 写文件，表的内容不变（数值相对误差 1e-9 内）时保留原文件。

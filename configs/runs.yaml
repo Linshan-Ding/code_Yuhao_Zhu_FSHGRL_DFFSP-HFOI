@@ -1,5 +1,6 @@
-# Runs per method class (scripts read these). Every learned method is trained once: a class with 1 run gets the
-# fixed seed 1, recorded in config_snapshot.yaml.
+# Runs per method class (scripts read these). Run k of a method lives in result/<method>/run<k>/ and always uses
+# seed k, recorded in its config_snapshot.yaml. The base experiment trains every learned method once (run 1, seed 1);
+# the seed replication below adds further runs of the same configuration.
 ours: 1                   # FSHGRL
 ablations: 1              # ablation variants (scripts/run_04 VARIANTS)
 learned_baselines: 1      # learned comparators HSDDQN / HGNN-PPO (scripts/run_05 BASELINES); same budget as ours
@@ -10,5 +11,10 @@ eval:
   tiers: auto             # auto = instance.eval_tiers of the configuration (generalization paradigm only)
   sampled_episodes: 10    # sampled episodes per instance in addition to the greedy one
   batch_episodes: 1       # sampled episodes per lockstep batch (1 = independent episodes)
+replication:              # seed replication (scripts/run_11 to run_13; docs/experiment-spec.md section 7)
+  runs: [2, 3]            # additional training runs of every method below: run 2 = seed 2, run 3 = seed 3
+  methods: [ours, nm, nfe, nf, na, ng, hgnn_ppo, hsddqn]   # the eight learned methods of the manuscript, in
+                          # launch order (the 2 x 2 fluid design first)
+  curve_window: [500, 1000]   # iterations [first, last) of the training-pool readout (result/seeds.py)
 pilot:
   min_win_share: 0.6667   # generalization gate (configs/pilot.yaml, disabled): share of val instances to reach the best rule

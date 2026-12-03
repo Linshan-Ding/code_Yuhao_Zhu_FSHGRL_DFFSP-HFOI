@@ -1,15 +1,15 @@
 """Train the learned comparators of the manuscript (HSDDQN and HGNN-PPO adapted; N = learned_baselines in
 configs/runs.yaml) and the additional baselines A2C, DQN, DDQN (N = learned_baselines_extra), all new
 implementations on the training simulator (docs/baselines.md) with the same num_envs / max_iterations budget as
-the proposed method and fluid guidance off, under the configured paradigm (see run_03).
+the proposed method and fluid guidance off, under the configured paradigm (see run_03). The method ids and
+overlays come from the registry of scripts/_bootstrap.py (LEARNED_BASELINES, EXTRA_BASELINES).
 Products: result/<method>/run<k>/ (generalization) or result/<method>/<instance_id>/run<k>/ (per-instance)."""
-from _bootstrap import (instance_ids, method_jobs, n_runs, paradigm, require_train_confirmed, resolve_workers,
-                        run_jobs, step)
+from _bootstrap import (EXTRA_BASELINES, LEARNED_BASELINES, instance_ids, method_jobs, n_runs, paradigm,
+                        require_train_confirmed, resolve_workers, run_jobs, step)
 
 PARALLEL, RESOURCE, MAX_CONCURRENT, GPU_MEM_PER_JOB_GB = True, "cpu", 2, None
-BASELINES = {"hsddqn": ["configs/baselines/hsddqn.yaml"], "hgnn_ppo": ["configs/baselines/hgnn_ppo.yaml"]}
-EXTRA = {"a2c": ["configs/baselines/a2c.yaml"], "dqn": ["configs/baselines/dqn.yaml"],
-         "ddqn": ["configs/baselines/ddqn.yaml"]}          # additional baselines; empty the dict to skip them
+BASELINES = LEARNED_BASELINES
+EXTRA = EXTRA_BASELINES                                    # additional baselines; set EXTRA = {} to skip them
 TIERS = ("benchmark",)
 N_RUNS = n_runs("learned_baselines", 1)
 N_RUNS_EXTRA = n_runs("learned_baselines_extra", 1)

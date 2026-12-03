@@ -6,10 +6,12 @@ layout), ablation_results.csv, advantage_table.csv, friedman.csv, conv_<method>.
 paper_assets/figures/generated/ and the tables under paper_assets/tables/ (benchmark comparisons, ablation,
 Wilcoxon, one generalization_<tier>.tex per other tier, hyperparameters.tex from the configuration,
 instance_statistics.tex from params.yaml, milp_small.tex from result/milp/milp_results.csv and the policy's
-small-tier results, sensitivity.tex from result/sensitivity.csv)."""
+small-tier results, sensitivity.tex from result/sensitivity.csv).
+The products describe the base experiment (run 1 .. N of configs/runs.yaml, one run per method); the additional
+runs of the seed replication are aggregated by scripts/run_13_aggregate_seeds.py into result/seeds/."""
 import time
 
-from _bootstrap import ROOT, done, run_py, step
+from _bootstrap import METHOD_CONFIGS, ROOT, base_runs, done, run_py, step
 
 FIGURE_SCRIPTS = ["paper_assets/figures/src/fig_train_curve.py", "paper_assets/figures/src/fig_convergence.py",
                   "paper_assets/figures/src/fig_ablation_paired_gains.py", "paper_assets/figures/src/fig_decision_time.py",
@@ -17,7 +19,8 @@ FIGURE_SCRIPTS = ["paper_assets/figures/src/fig_train_curve.py", "paper_assets/f
 
 t0 = time.time()
 step("aggregate: summaries and paired tests")
-run_py("result.aggregate")
+BASE_RUNS = sorted({f"run{k}" for method in METHOD_CONFIGS for k in base_runs(method)})
+run_py("result.aggregate", "--runs", *BASE_RUNS)
 step("figures")
 for script in FIGURE_SCRIPTS:
     run_py(script)

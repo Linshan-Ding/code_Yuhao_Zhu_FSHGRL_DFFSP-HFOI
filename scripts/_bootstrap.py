@@ -1,10 +1,16 @@
 """Common prelude of the zero-argument entry points ``scripts/run_XX_*.py`` (new code, after the
 opt-paper-codegen runner template): anchors the project root, timing / skipping helpers, single and
-concurrent job execution with resource clamping, and readers of configs/runs.yaml, parallel.yaml, pilot.yaml.
+concurrent job execution with resource clamping, the method registry (configuration overlay of every method
+id), the run and seed conventions, and readers of configs/runs.yaml, parallel.yaml, pilot.yaml.
 
 Each job runs in its own subprocess with the BLAS / torch thread count pinned (``threads_per_job`` of
 configs/parallel.yaml, default: cores // workers), writes its own ``result/<name>/stdout.log`` and is
 skipped when its product already exists, so every script can be re-run after an interruption.
+
+Runs and seeds: ``result/<method>/run<k>/`` is the k-th training run of a method and always uses seed k
+(``run_seed``), recorded in its config_snapshot.yaml. A training run counts as finished only when its
+train_meta.yaml records a regular stop (``run_complete``): the trainer writes that file for interrupted and
+failed runs as well, and those are resumed from last_checkpoint.pt when the script is started again.
 """
 from __future__ import annotations
 
@@ -27,6 +33,23 @@ SAFETY = 0.9              # share of the free GPU memory counted as budget
 POLL = 0.5                # seconds between polls of running jobs
 PROGRESS_EVERY = 300      # seconds between progress tables
 CONFIGS = ["configs/instance.yaml", "configs/env.yaml", "configs/algo.yaml"]   # the configuration of the paper
+
+# Method registry: method id -> configuration overlays applied after CONFIGS. The id is the folder name under
+# result/ and the value of the `method` column of eval_results.csv. Adding a method = one more line here.
+OURS = {"ours": []}
+ABLATIONS = {"nfe": ["configs/ablation/nf_feature.yaml"], "nm": ["configs/ablation/nf_mask.yaml"],
+             "nf": ["configs/ablation/nf.yaml"], "ng": ["configs/ablation/ng.yaml"],
+             "na": ["configs/ablation/no_sparse_attn.yaml"]}
+LEARNED_BASELINES = {"hsddqn": ["configs/baselines/hsddqn.yaml"], "hgnn_ppo": ["configs/baselines/hgnn_ppo.yaml"]}
+EXTRA_BASELINES = {"a2c": ["configs/baselines/a2c.yaml"], "dqn": ["configs/baselines/dqn.yaml"],
+                   "ddqn": ["configs/baselines/ddqn.yaml"]}        # additional baselines, not in the manuscript
+METHOD_CONFIGS = {**OURS, **ABLATIONS, **LEARNED_BASELINES, **EXTRA_BASELINES}
+RUN_CLASS = {**{m: "ours" for m in OURS}, **{m: "ablations" for m in ABLATIONS},        # key of configs/runs.yaml
+             **{m: "learned_baselines" for m in LEARNED_BASELINES},
+             **{m: "learned_baselines_extra" for m in EXTRA_BASELINES}}
+PAPER_METHODS = [*OURS, *ABLATIONS, *LEARNED_BASELINES]         # the eight learned methods of the manuscript
+FLUID_DESIGN = ("ours", "nm", "nfe", "nf")                      # 2 x 2 design of the fluid guidance (features x mask)
+COMPLETE_REASONS = ("max_iterations", "early_stop")             # stop reasons of a finished training run
 
 
 # ------------------------------------------------------------------ console helpers
@@ -60,8 +83,11 @@ def run_py(entry: str, *args, env: dict | None = None) -> None:
 
 
 def merge_csv(parts, out) -> int:
-    """Concatenate CSV files with a common column set (missing files are skipped)."""
+    """Concatenate CSV files with a common column set (missing files are skipped). The merged file is rewritten
+    only when its table changes (result/csvio.py), so merging recorded results again leaves it byte for byte."""
     import pandas as pd
+
+    from result.csvio import write_csv_stable
 
     frames = [pd.read_csv(p) for p in parts if Path(p).exists() and Path(p).stat().st_size > 0]
     out = Path(out)
@@ -70,8 +96,8 @@ def merge_csv(parts, out) -> int:
         print(f"[WARN] nothing to merge into {out}", flush=True)
         return 0
     merged = pd.concat(frames, ignore_index=True)
-    merged.to_csv(out, index=False)
-    print(f"[MERGE] {len(frames)} files, {len(merged)} rows -> {out}", flush=True)
+    written = write_csv_stable(merged, out)
+    print(f"[MERGE] {len(frames)} files, {len(merged)} rows -> {out}{'' if written else ' (unchanged, kept)'}", flush=True)
     return len(merged)
 
 
@@ -98,9 +124,67 @@ def n_runs(key: str, default: int = 3) -> int:
         return max(1, int(default))
 
 
-def seed_args(n: int) -> list:
-    """A single run is the one exception to the no-seed policy: its seed is fixed and recorded."""
-    return ["--seed", "1"] if n == 1 else []
+def run_indices(runs) -> list:
+    """Run indices of a job matrix: an integer N means runs 1 .. N, an iterable is taken as the indices."""
+    if isinstance(runs, int):
+        return list(range(1, max(1, runs) + 1))
+    return sorted({int(r) for r in runs})
+
+
+def run_seed(run: int) -> int:
+    """Training seed of run k: the run index. Every run has its own fixed seed, recorded in the snapshot."""
+    return int(run)
+
+
+def seed_args(run: int) -> list:
+    """Command-line arguments that fix the seed of run ``run`` (``result/<method>/run<run>/``)."""
+    return ["--seed", str(run_seed(run))]
+
+
+def base_runs(method: str) -> list:
+    """Run indices of the base experiment of ``method`` (configs/runs.yaml: one run per method, seed 1)."""
+    return run_indices(n_runs(RUN_CLASS.get(method, "ours"), 1))
+
+
+def replication_cfg() -> dict:
+    """``replication`` block of configs/runs.yaml: the additional training runs (seeds) of the seed
+    replication, the methods they cover and the iteration window of the training-pool readout."""
+    block = runs_cfg().get("replication") or {}
+    window = block.get("curve_window") or [500, 1000]
+    return {"runs": run_indices(block.get("runs") or [2, 3]),
+            "methods": [str(m) for m in (block.get("methods") or PAPER_METHODS)],
+            "curve_window": [int(window[0]), int(window[1])]}
+
+
+def run_complete(run_dir) -> bool:
+    """True when ``run_dir/train_meta.yaml`` records a regular stop. The trainer writes train_meta.yaml in its
+    ``finally`` block, so the file also exists for interrupted and failed runs (other stop reasons)."""
+    meta = read_yaml(Path(run_dir) / "train_meta.yaml")
+    return str(meta.get("stop_reason", "")) in COMPLETE_REASONS
+
+
+def smoke_mode() -> bool:
+    """``--smoke`` on the command line: the script works on result/smoke/ with the smoke configuration."""
+    return "--smoke" in sys.argv[1:]
+
+
+def machine_part() -> tuple:
+    """``--part i/n`` on the command line: this machine takes every n-th job of the matrix, starting with job
+    i (1-based); without the argument the machine takes every job. Returns ``(i, n)``."""
+    argv = sys.argv[1:]
+    if "--part" not in argv:
+        return 1, 1
+    position = argv.index("--part")
+    match = re.fullmatch(r"(\d+)/(\d+)", argv[position + 1]) if position + 1 < len(argv) else None
+    if not match or not 1 <= int(match.group(1)) <= int(match.group(2)):
+        sys.exit("[FAIL] --part expects i/n with 1 <= i <= n, e.g. --part 1/3")
+    return int(match.group(1)), int(match.group(2))
+
+
+def take_part(jobs: list, part: tuple | None = None) -> list:
+    """The jobs of this machine: jobs i, i + n, i + 2n, ... of the ordered matrix (see ``machine_part``)."""
+    index, total = part or machine_part()
+    return jobs[index - 1::total]
 
 
 def parallel_cfg() -> dict:
@@ -245,12 +329,19 @@ def resolve_workers(default: int, resource: str = "cpu", gpu_mem_per_job_gb=None
 # ---------------------------------------------------------------- concurrent jobs
 
 class Job:
-    """A concurrent job: name, command, product (skip when present), log path."""
+    """A concurrent job: name, command, product (skip when present), log path. ``complete`` replaces the
+    product test by a predicate (training jobs: ``run_complete`` of the run directory)."""
 
-    def __init__(self, name: str, cmd, output=None):
-        self.name, self.cmd, self.output = name, [str(c) for c in cmd], output
+    def __init__(self, name: str, cmd, output=None, complete=None):
+        self.name, self.cmd, self.output, self.complete = name, [str(c) for c in cmd], output, complete
         self.log = ROOT / "result" / name / "stdout.log"
         self.rc, self.t0, self.wall, self.oom_retries = None, None, 0.0, 0
+
+    def finished(self) -> bool:
+        """True when the job needs no (further) work: its predicate holds, or its product exists."""
+        if self.complete is not None:
+            return bool(self.complete())
+        return bool(self.output and Path(self.output).exists())
 
 
 OOM_PAT = re.compile(r"out of memory|outofmemoryerror|\boom\b|killed process|cuda error: out of memory", re.I)
@@ -266,7 +357,7 @@ def run_jobs(jobs, workers: int, gpu_mem_per_job_gb=None, fail_fast: str = "drai
     """Run independent jobs ``workers`` at a time; each writes result/<name>/stdout.log. A failure stops the
     launch of new jobs (running ones drain). Out-of-memory failures lower the concurrency by one and re-queue
     the job (twice at most); the floor is one job, so the worst case is a serial run."""
-    pending = [j for j in jobs if not (j.output and Path(j.output).exists())]
+    pending = [j for j in jobs if not j.finished()]
     for job in jobs:
         if job not in pending:
             print(f"[SKIP] {job.name} already done", flush=True)
@@ -332,32 +423,90 @@ def run_jobs(jobs, workers: int, gpu_mem_per_job_gb=None, fail_fast: str = "drai
     return finished
 
 
-def pool_jobs(method: str, extra_configs, runs: int, prefix: str = "", extra_args=()) -> list:
-    """Generalisation paradigm: one job per run -> result/<prefix><method>/run<k>/ (the training pool, the
-    instance selection and the validation set come from the configuration)."""
+def train_job(name: str, extra_configs, run: int, extra_args=()) -> Job:
+    """One training job -> result/<name>/ with the seed of ``run``; finished when ``run_complete`` holds, so an
+    interrupted run is started again (and resumes from its last_checkpoint.pt)."""
+    run_dir = ROOT / "result" / name
+    return Job(name, [sys.executable, "train.py", "--config", *CONFIGS, *extra_configs,
+                      "--run-name", name, *seed_args(run), *extra_args],
+               output=run_dir / "train_meta.yaml", complete=lambda: run_complete(run_dir))
+
+
+def pool_jobs(method: str, extra_configs, runs, prefix: str = "", extra_args=()) -> list:
+    """Generalisation paradigm: one job per run -> result/<prefix><method>/run<k>/ with seed k (the training
+    pool, the instance selection and the validation set come from the configuration). ``runs`` is the number
+    of runs (1 .. N) or the run indices themselves."""
+    return [train_job(f"{prefix}{method}/run{k}", extra_configs, k, extra_args) for k in run_indices(runs)]
+
+
+def replication_jobs(methods, runs, prefix: str = "", overlays=(), extra_args=()) -> list:
+    """Training jobs of the seed replication in launch order: the methods of the 2 x 2 fluid design for every
+    run, then the remaining methods for every run (``methods`` keeps its order inside each group)."""
+    groups = ([m for m in methods if m in FLUID_DESIGN], [m for m in methods if m not in FLUID_DESIGN])
     jobs = []
-    for k in range(1, runs + 1):
-        name = f"{prefix}{method}/run{k}"
-        jobs.append(Job(name, [sys.executable, "train.py", "--config", *CONFIGS, *extra_configs,
-                               "--run-name", name, *seed_args(runs), *extra_args],
-                        output=ROOT / "result" / name / "train_meta.yaml"))
+    for group in groups:
+        for run in run_indices(runs):
+            for method in group:
+                jobs += pool_jobs(method, METHOD_CONFIGS[method] + list(overlays), [run], prefix, extra_args)
     return jobs
 
 
-def method_jobs(method: str, extra_configs, instance_list, runs: int, prefix: str = "") -> list:
+def method_jobs(method: str, extra_configs, instance_list, runs, prefix: str = "") -> list:
     """Jobs of a method under the configured paradigm (per-instance matrix or one job per run)."""
     if paradigm() == "generalization":
         return pool_jobs(method, extra_configs, runs, prefix)
     return training_jobs(method, extra_configs, instance_list, runs, prefix)
 
 
-def training_jobs(method: str, extra_configs, instance_list, runs: int, prefix: str = "") -> list:
+def training_jobs(method: str, extra_configs, instance_list, runs, prefix: str = "") -> list:
     """Per-instance training matrix: one job per (instance, run) -> result/<prefix><method>/<id>/run<k>/."""
-    jobs = []
-    for iid in instance_list:
-        for k in range(1, runs + 1):
-            name = f"{prefix}{method}/{iid}/run{k}"
-            jobs.append(Job(name, [sys.executable, "train.py", "--config", *CONFIGS, *extra_configs,
-                                   "--instances", f"{iid}.txt", "--run-name", name, *seed_args(runs)],
-                            output=ROOT / "result" / name / "train_meta.yaml"))
-    return jobs
+    return [train_job(f"{prefix}{method}/{iid}/run{k}", extra_configs, k, ("--instances", f"{iid}.txt"))
+            for iid in instance_list for k in run_indices(runs)]
+
+
+# ---------------------------------------------------------------- evaluation jobs
+
+def eval_settings(generalization: bool = True) -> dict:
+    """``eval`` block of configs/runs.yaml resolved to the checkpoint file name, the number of sampled
+    episodes, the lockstep batch and the tiers (None = the evaluation tiers of each run's snapshot)."""
+    block = runs_cfg().get("eval", {}) or {}
+    checkpoint = str(block.get("checkpoint", "auto") or "auto")
+    if checkpoint == "auto":
+        checkpoint = "best_val_checkpoint.pt" if generalization else "best_greedy_checkpoint.pt"
+    tiers = block.get("tiers") or "auto"
+    return {"checkpoint": checkpoint, "episodes": int(block.get("sampled_episodes", 10)),
+            "batch": int(block.get("batch_episodes", 1)),
+            "tiers": None if tiers == "auto" else [str(t) for t in tiers]}
+
+
+def eval_job(method: str, run_dir, checkpoint: str, episodes: int, batch: int, tiers=None, instances=None,
+             label: str | None = None, extra_configs=(), out=None, run_id: str | None = None) -> Job:
+    """Evaluation of ``run_dir/<checkpoint>`` (greedy episode + ``episodes`` sampled episodes per instance, one
+    CPU thread) -> ``run_dir/eval_results.csv`` (or ``out``); skipped when that file exists. ``tiers`` /
+    ``instances`` restrict the instances (default: the evaluation tiers of the run's snapshot);
+    ``extra_configs`` are evaluation-time overlays applied after the configuration of the paper."""
+    run_dir = Path(run_dir)
+    out = Path(out) if out is not None else run_dir / "eval_results.csv"
+    scope = (["--tiers", *tiers] if tiers else []) + (["--instances", *instances] if instances else [])
+    overlays = ["--config", *CONFIGS, *extra_configs] if extra_configs else []
+    name = label or f"{run_dir.relative_to(ROOT / 'result').as_posix()}/eval"
+    return Job(name, [sys.executable, "eval.py", "--ckpt", (run_dir / checkpoint).relative_to(ROOT), *overlays,
+                      "--decode", "both", "--episodes", episodes, "--batch-episodes", batch, "--threads", "1",
+                      "--method", method, "--run-id", run_id or run_dir.name, "--out", out.relative_to(ROOT), *scope],
+               output=out)
+
+
+def plan_evaluations(run_dirs, checkpoint: str) -> tuple:
+    """Split run directories into ``(recorded, to_evaluate, missing)``: runs whose eval_results.csv exists
+    (kept as recorded, with or without a checkpoint), runs with a checkpoint and no evaluation yet, and runs
+    with neither. A recorded evaluation is never dropped because its checkpoint is absent."""
+    recorded, pending, missing = [], [], []
+    for run_dir in run_dirs:
+        run_dir = Path(run_dir)
+        if (run_dir / "eval_results.csv").exists():
+            recorded.append(run_dir)
+        elif (run_dir / checkpoint).exists():
+            pending.append(run_dir)
+        else:
+            missing.append(run_dir)
+    return recorded, pending, missing

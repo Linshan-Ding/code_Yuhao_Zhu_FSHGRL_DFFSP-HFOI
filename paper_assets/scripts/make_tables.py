@@ -43,6 +43,7 @@ import pandas as pd  # noqa: E402
 import yaml  # noqa: E402
 
 from result.aggregate import load_eval_results, point_estimates  # noqa: E402
+from result.csvio import write_csv_stable  # noqa: E402
 from result.stats import (ABLATION_METHODS, DETERMINISTIC_RULE_METHODS, DRL_METHODS, METHOD_LABELS,  # noqa: E402
                           RULE_METHODS, method_label)
 
@@ -115,7 +116,7 @@ def _write(name: str, header: list, rows: list, align: str | None = None) -> Pat
 def _write_csv(name: str, frame: pd.DataFrame) -> Path:
     TABLES.mkdir(parents=True, exist_ok=True)
     path = TABLES / f"{name}.csv"
-    frame.to_csv(path, index=False)
+    write_csv_stable(frame, path)
     return path
 
 
