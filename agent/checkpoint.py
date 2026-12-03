@@ -51,6 +51,23 @@ def load_policy_state(path: Path, device) -> dict:
     return {"policy": data, "config": None, "train_paras": None, "iteration": None, "best_fulfillment_rate": None}
 
 
+POLICY_FILE = "policy.pt"
+
+
+def export_policy(checkpoint_path: Path, out_path: Path | None = None) -> Path:
+    """Write the policy of a trainer checkpoint without the optimiser state and the behaviour-policy copy:
+    ``{"policy", "config", "train_paras", "iteration", "best_fulfillment_rate"}`` -> ``policy.pt`` next to the
+    checkpoint (about a quarter of its size). ``load_policy`` and ``eval.py --ckpt`` read the file like a
+    checkpoint, so an evaluation can be repeated from it; training cannot be resumed from it."""
+    checkpoint_path = Path(checkpoint_path)
+    out_path = Path(out_path) if out_path is not None else checkpoint_path.parent / POLICY_FILE
+    bundle = load_policy_state(checkpoint_path, torch.device("cpu"))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({key: bundle[key] for key in ("policy", "config", "train_paras", "iteration", "best_fulfillment_rate")},
+               out_path)
+    return out_path
+
+
 def build_scheduler(config: dict, train_paras: dict, device) -> torch.nn.Module:
     """Construct the (untrained) policy network described by a legacy-shaped config and train_paras."""
     from agent.factory import build_policy_network

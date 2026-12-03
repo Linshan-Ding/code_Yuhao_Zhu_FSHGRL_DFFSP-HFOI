@@ -1,7 +1,9 @@
 """Run every stage in dependency order: data -> pilot (gate; skipped when disabled) -> training (ours,
 ablations, learned baselines) in parallel with the CPU rule baselines and the exact MILP check -> evaluation
 and the mask-threshold sensitivity -> aggregation.
-An optional integer argument caps the concurrency of every stage (1 = fully serial)."""
+An optional integer argument caps the concurrency of every stage (1 = fully serial).
+These are the stages of the base experiment (one run per method); the seed replication, which adds further
+training runs of the same configuration, has its own entry point scripts/run_all_seeds.py."""
 import subprocess
 import sys
 import time

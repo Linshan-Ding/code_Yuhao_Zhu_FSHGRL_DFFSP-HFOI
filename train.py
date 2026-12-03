@@ -23,7 +23,8 @@ from agent.ppo import PPO
 from configs.config import DEFAULT_CONFIG_FILES, load_config as load_yaml_config, to_legacy_config
 from data.dataset import resolve_instance_files, select_instance
 from data.instance_io import parse_instance_file
-from result.logger import RunLogger, TrainingVisualizer, git_commit_hash, write_metrics  # noqa: F401  (re-exported)
+from result.logger import (RunLogger, TrainingVisualizer, code_fingerprint, git_commit_hash,  # noqa: F401  (re-exported)
+                           write_metrics)
 from result.metrics import gap_pct, gpu_utilization, load_reference, objective_from_fulfillment
 from result.validation import ValidationTracker
 from rollout import collect_vectorized_rollouts, collect_vectorized_rollouts_parallel, run_episodes
@@ -115,6 +116,16 @@ def gpu_temperature() -> float:
         return float(first_line)
     except Exception:
         return 0.0
+
+
+def gpu_name(update_device: torch.device) -> str:
+    """Model name of the GPU that runs the updates (empty on CPU); recorded in config_snapshot.yaml."""
+    try:
+        if update_device.type == "cuda" and torch.cuda.is_available():
+            return str(torch.cuda.get_device_name(update_device))
+    except Exception:
+        pass
+    return ""
 
 
 def resource_snapshot(update_device: torch.device) -> dict:
@@ -253,8 +264,11 @@ def build_snapshot(args, train_paras: dict, model_paras: dict, instance_files, r
         "rollout_device": str(rollout_device),
         "update_device": str(update_device),
         "git_commit": git_commit_hash(ROOT_DIR),
+        "code_fingerprint": code_fingerprint(ROOT_DIR),
         "python": platform.python_version(),
         "torch": torch.__version__,
+        "os": platform.platform(),
+        "gpu": gpu_name(update_device),
         "gurobipy_available": gurobi_available,
         "fluid_backend": fluid_backend_of(train_paras, instance_files),
         "model_paras": model_paras,
