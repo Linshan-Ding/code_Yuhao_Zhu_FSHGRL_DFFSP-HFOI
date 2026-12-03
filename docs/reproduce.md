@@ -1,7 +1,8 @@
 # 复现手册（从干净检出到论文全部表格）
 
 所有命令在工程根目录执行，零参数；每条命令的产物与对应论文表格见 §7 与 README §10。`result/` 已含论文实验的记录
-（检查点除外），重跑脚本会覆盖它们；论文仓库只复制 `paper_assets/` 的产物。
+（检查点除外）；论文仓库只复制 `paper_assets/` 的产物。§1–§9 是基础实验（每个方法 run 1、种子 1），§10 是在它之上追加
+种子 2、3 的种子复现实验。
 
 实验规模：每个方法训练 **1 次**、**1000 轮**（每轮 8 条 episode，每轮一个新的训练池算例）；验证集为基准算例
 `DDT500_num50` 与 `DDT1200_num100`（图 7 的两个算例），每 10 轮各一条贪心 episode；测试集为 15 个基准算例 + 6 个到达模式算例；
@@ -13,7 +14,7 @@
 python -m pytest tests
 ```
 
-单元测试约 80 个（含 MILP、聚合、敏感性、对比方法、掩码、泛化范式、配置桥接），本机 4 核 CPU 约 4 分钟。
+单元测试约 95 个（含 MILP、聚合、敏感性、对比方法、掩码、泛化范式、配置桥接、种子复现），本机 4 核 CPU 约 4 分钟。
 
 ## 1. 环境
 
@@ -40,8 +41,9 @@ GPU：PPO 更新默认 `cuda:0`，不可用时回退 CPU；采集始终在 CPU�
 
 ## 3. 冒烟（`python scripts/run_00_smoke.py`）
 
-泛化型布局的整条链路（3 个训练池算例 × 2 轮、两个基准验证算例、评测、规则、聚合、出图出表、单元测试），产物在 `result/smoke/`（不入库）；
-本机约 1 分钟（HiGHS 掩码下每个决策解一次 LP）。
+泛化型布局的整条链路（3 个训练池算例 × 2 轮、两个基准验证算例、评测、规则、聚合、出图出表），再以 `--smoke` 走一遍种子复现的
+链路（`run_11`–`run_13` 与可选的 `run_14`：两个方法 × run 1、2），最后是单元测试；产物在 `result/smoke/`（不入库）；
+本机约 3 分钟（HiGHS 掩码下每个决策解一次 LP）。
 
 ## 4. 训练（`run_03`、`run_04`、`run_05`；无预实验）
 
@@ -51,10 +53,11 @@ python scripts/run_04_train_ablations.py
 python scripts/run_05_train_learned_baselines.py
 ```
 
-每个方法一个作业，布局 `result/<method>/run1/`，固定种子 1（`configs/runs.yaml` 全部为 1 run）。配置：`configs/{instance,env,algo}.yaml`
+每个方法一个作业，布局 `result/<method>/run1/`，种子 1（`configs/runs.yaml` 的基础实验全部为 1 run；run k 一律用种子 k）。
+配置：`configs/{instance,env,algo}.yaml`
 （1000 轮 × 8 episode，`instance_selection: round_robin`，每 10 轮在两个验证算例上各跑一条贪心 episode → `val_curve.csv`，
 验证均值最优轮存 `best_val_checkpoint.pt`），变体覆盖层见 `configs/ablation/`、`configs/baselines/`。
-被中断的作业从 `last_checkpoint.pt` 续训，完成的作业（有 `train_meta.yaml`）跳过。`run_02_pilot.py` 关闭（`configs/pilot.yaml`
+被中断的作业从 `last_checkpoint.pt` 续训，完成的作业（`train_meta.yaml` 的 `stop_reason` 为 `max_iterations`）跳过。`run_02_pilot.py` 关闭（`configs/pilot.yaml`
 `enabled: false`），直接开始正式训练。方法清单：
 
 | 脚本 | 方法 id | 覆盖层 |
@@ -83,6 +86,7 @@ python scripts/run_10_sensitivity.py
 
 `run_07`：对每个 `result/<method>/run1/best_val_checkpoint.pt`，按快照的 `eval_tiers`（benchmark + arrival + small）在每个算例上跑
 贪心 1 条 + 采样 10 条（逐条独立），与规则行合并为 `result/eval_results.csv`；`result/incumbents.csv` 收集训练末在位解。
+已有 `eval_results.csv` 的 run 不再评测，记录原样合并（此时不需要检查点）；只合并基础实验的 run。
 `run_10`：用 `ours/run1` 在 small 档上以 ε_f ∈ {off, 1e-5, 0.05, 0.1, 0.2}（`configs/sensitivity/`）评测，不重训，
 产物 `result/sensitivity/eps_<v>/eval_results.csv` 与 `result/sensitivity.csv`。
 
@@ -126,9 +130,58 @@ python scripts/run_10_sensitivity.py
 
 ## 9. 复现检查清单
 
-- 每个 run 的 `config_snapshot.yaml`：`paradigm: generalization`，`seed: 1`，`fluid_backend` 为 scipy（不是 heuristic_fallback）；
+- 每个 run 的 `config_snapshot.yaml`：`paradigm: generalization`，`seed` 等于 run 序号（基础实验为 1），`fluid_backend` 为 scipy
+  （不是 heuristic_fallback）；
   `train_meta.yaml` 的停止原因为 `max_iterations`；
 - `result/integer_check.csv` 全部 `ok`；`result/eval_results.csv` 的 `fluid_backend` 列与训练一致；
 - `result/milp/milp_results.csv`：全部 `optimal`（否则报告 gap），`replay_ok` 全真，两个变体的 `eta_opt` 相等；
 - `result/sensitivity.csv` 含 5 个阈值 × 12 算例 × 11 episode；
 - 表格由 `run_09` 生成后再写入论文，不手改数字。
+
+## 10. 种子复现实验（`run_11`–`run_13`，三个训练种子）
+
+在基础实验之上，为论文的 8 个学习型方法各追加 run 2（种子 2）与 run 3（种子 3），共 16 个训练作业；run 1 用已有记录，
+不重训、不重评。设计、三种读数与判读规则见 `docs/experiment-spec.md` §7，命令与产物清单见 README §11。
+
+```
+python scripts/run_11_train_seeds.py
+python scripts/run_12_eval_seeds.py
+python scripts/run_13_aggregate_seeds.py
+```
+
+一键：`python scripts/run_all_seeds.py`。三条脚本共同的可选参数：一个整数（并发作业数）；`run_11` 另有 `--part i/n`
+（本机只取作业矩阵的第 i、i+n、i+2n、… 个作业）。
+
+**作业矩阵与顺序**（`configs/runs.yaml` `replication`）：先是流体引导 2×2 的四个方法，再是其余四个，每组内先 run 2 后 run 3：
+ours/run2、nm/run2、nfe/run2、nf/run2、ours/run3、nm/run3、nfe/run3、nf/run3、na/run2、ng/run2、hgnn_ppo/run2、hsddqn/run2、
+na/run3、ng/run3、hgnn_ppo/run3、hsddqn/run3。
+
+**三台机器**（每台 3 个并发作业）：
+
+| 机器 | 命令 | 作业 |
+|---|---|---|
+| 1 | `python scripts/run_11_train_seeds.py 3 --part 1/3` | ours/run2、nf/run2、nfe/run3、ng/run2、na/run3、hsddqn/run3 |
+| 2 | `python scripts/run_11_train_seeds.py 3 --part 2/3` | nm/run2、ours/run3、nf/run3、hgnn_ppo/run2、ng/run3 |
+| 3 | `python scripts/run_11_train_seeds.py 3 --part 3/3` | nfe/run2、nm/run3、na/run2、hsddqn/run2、hgnn_ppo/run3 |
+
+按 run 1 各方法训练日志的墙钟（11.3–19.4 h）估算，每台两批作业、约 30–34 h。每台训练完先在本机执行 `run_12`（评测本机的
+检查点并导出 `policy.pt`），再把 `result/<method>/run2/`、`run3/` 汇总到一台机器的 `result/` 下，在该机执行 `run_12`（此时只做合并）
+与 `run_13`。运行环境尽量与 run 1 相同（Python 3.10、PyTorch 2.1.2）；各 run 的版本与设备记录在 `result/seeds/runs.csv`。
+
+**保护措施。**
+
+- `run_11` 启动前比对当前配置与 run 1 快照的 `train_paras`（标签、设备、可视化等不影响训练的键除外），有差异即中止；
+- 训练作业是否完成按 `train_meta.yaml` 的 `stop_reason` 判断，被中断的 run 重新执行命令时续训；续训的 run 在快照与
+  `runs.csv`（`resumed`）中可见，它与一次跑完的 run 不是逐位相同的（随机数流从种子重新开始，HSDDQN 的回放缓冲不随检查点保存）；
+- `run_12` 只评测没有 `eval_results.csv` 的 run，run 1 的记录原样进入合并文件；`result/eval_results.csv` 等基础实验文件不被改写；
+- `result/seeds.py` 核对每个 run 的种子等于 run 序号、同一方法没有重复种子、配置与 run 1 相同，否则中止；整数一致性按
+  (算例, 方法, run, 解码) 逐组检查；
+- 合并与聚合文件在内容不变时不重写（`result/csvio.py`），重复执行不产生无意义的差异。
+
+**产物检查。** `run_13` 末尾打印 `[SEEDS] 24 of 24 runs trained and evaluated`；`result/seeds/runs.csv` 的 `complete`、`evaluated`、
+`config_equals_first_run` 全为 True；`result/seeds/integer_check.csv` 全部 `ok`。入库：`result/<method>/run{2,3}/`（含 `policy.pt`）、
+`result/seeds/`、`paper_assets/tables/seed_*`、`paper_assets/figures/generated/seed_*`。
+
+**可选诊断**（不属于种子复现本身）：`python scripts/run_14_mask_switch.py` 对每个有策略文件的 FSHGRL run 在 15 个基准配置上
+评测期关掉流体掩码（`configs/sensitivity/eps_off.yaml`，不重训），与正常评测逐配置对比，产物 `result/seeds/mask_switch.csv`、
+`paper_assets/tables/seed_mask_switch.tex`。
