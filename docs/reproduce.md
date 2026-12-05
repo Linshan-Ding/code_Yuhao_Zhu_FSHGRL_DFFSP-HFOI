@@ -185,3 +185,26 @@ na/run3、ng/run3、hgnn_ppo/run3、hsddqn/run3。
 **可选诊断**（不属于种子复现本身）：`python scripts/run_14_mask_switch.py` 对每个有策略文件的 FSHGRL run 在 15 个基准配置上
 评测期关掉流体掩码（`configs/sensitivity/eps_off.yaml`，不重训），与正常评测逐配置对比，产物 `result/seeds/mask_switch.csv`、
 `paper_assets/tables/seed_mask_switch.tex`。
+
+## 11. 论文表图与核验（`run_15`、`tools/verify_policies.py`）
+
+论文的表图取三次训练的均值。`run_13` 之后执行：
+
+```
+python scripts/run_15_paper_seeds.py
+```
+
+它把 `result/seeds/eval_results.csv` 交给基础实验的同一套生成程序：聚合写到 `result/seeds/paper/`，表写到
+`paper_assets/tables/seeds/`，图写到 `paper_assets/figures/generated/seeds/`；并核对配对检验、Friedman 秩与 `result/seeds/` 的
+结果一致。单次训练（run 1）的产物与 `result/seeds/` 的文件不被改动。三个环境变量把生成程序指向多次训练的记录
+（`run_15` 自动设置，默认值即基础实验）：`FSHGRL_EVAL_FILE`（评测记录）、`FSHGRL_AGG_DIR`（聚合文件夹）、`FSHGRL_RUNS`
+（run 序号，逗号分隔）。
+
+核验分三个层次（README §12.2）：
+
+1. 表图 ← 评测记录：`run_13`、`run_15`，以及 `python -m pytest -q tests/test_paper_products.py`（两版表格逐字节重生成）；
+2. 评测记录 ← 策略文件：`python tools/verify_policies.py`，用记录的版本（Python 3.10、PyTorch 2.1.2）；仓库里的
+   `result/seeds/policy_check.csv` 为 22 个策略、726 条贪心回合全部一致（`docs/known-issues.md` 第 28 条）；
+3. 策略 ← 配置与种子：重新训练（§4、§10）。
+
+论文要素与代码的逐项对应见 `docs/paper-code-map.md`，由 `tests/test_docs.py` 检查其引用都存在。

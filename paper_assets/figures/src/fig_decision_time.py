@@ -4,7 +4,7 @@ the comparison set on one logarithmic time axis with a legend (``quality_time_tr
 fifteen configurations of the manuscript; FSHGRL_FIG_TIER overrides, empty = every tier)."""
 import os
 
-from _common import OUT_DIR, RESULT, require
+from _common import EVAL_FILE, OUT_DIR, require
 
 from result.aggregate import load_eval_results, point_estimates
 from result.plot import plot_decision_time_methods, plot_quality_time_tradeoff
@@ -14,7 +14,7 @@ TIME_METHODS = ["ours", "hgnn_ppo", "hsddqn"]
 
 
 def main() -> None:
-    path = RESULT / "eval_results.csv"
+    path = EVAL_FILE
     if not require(path):
         return
     frame = point_estimates(load_eval_results(path))

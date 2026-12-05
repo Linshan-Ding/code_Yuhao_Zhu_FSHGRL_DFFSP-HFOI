@@ -2,7 +2,7 @@
 with the win/tie/loss record and the Holm-adjusted p value of result/paired_tests.csv) and the advantage heat map
 over every comparator with a mean column (``baseline_advantage_heatmap``)."""
 import pandas as pd
-from _common import OUT_DIR, RESULT, require
+from _common import AGG_DIR, OUT_DIR, require
 
 from result.plot import plot_advantage_heatmap, plot_paired_gains
 from result.stats import ABLATION_METHODS, DRL_METHODS, METHOD_LABELS, RULE_METHODS
@@ -11,7 +11,7 @@ SHORT = {"nfe": "NFe", "nm": "NM", "nf": "NF", "ng": "NG", "na": "NA"}
 
 
 def _annotations() -> dict:
-    path = RESULT / "paired_tests.csv"
+    path = AGG_DIR / "paired_tests.csv"
     if not path.exists():
         return {}
     table = pd.read_csv(path)
@@ -20,7 +20,7 @@ def _annotations() -> dict:
 
 
 def main() -> None:
-    path = RESULT / "advantage_table.csv"
+    path = AGG_DIR / "advantage_table.csv"
     if not require(path):
         return
     advantage = pd.read_csv(path)

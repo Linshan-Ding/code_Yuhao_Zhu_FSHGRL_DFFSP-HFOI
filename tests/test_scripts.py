@@ -17,7 +17,8 @@ def test_scripts_compile_and_declare_concurrency():
                      "run_04_train_ablations.py", "run_05_train_learned_baselines.py", "run_06_run_rules.py",
                      "run_07_eval_main.py", "run_08_milp_check.py", "run_09_aggregate_stats.py",
                      "run_10_sensitivity.py", "run_11_train_seeds.py", "run_12_eval_seeds.py",
-                     "run_13_aggregate_seeds.py", "run_14_mask_switch.py", "run_all.py", "run_all_seeds.py"]
+                     "run_13_aggregate_seeds.py", "run_14_mask_switch.py", "run_15_paper_seeds.py", "run_all.py",
+                     "run_all_seeds.py"]
     for name in names:
         tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
         assigned = set()

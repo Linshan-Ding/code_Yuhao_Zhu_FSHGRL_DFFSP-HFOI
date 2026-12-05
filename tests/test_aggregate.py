@@ -196,3 +196,7 @@ def test_hyperparameter_rows_follow_the_configuration():
     assert rows["Training pool / validation / test"] == "7 generated / 2 benchmark (val tier) / 15 benchmark"
     assert rows["Training instance per iteration"] == "random draw from the pool"
     assert rows["Decoding / independent runs $K$"] == "greedy 1 + sampled 4 episodes / 1"
+    seeded = {p: v for _, p, v in mt.hyperparameter_rows(config, {"ours": 1, "eval": {"sampled_episodes": 4}},
+                                                            {"train": 7, "val": 2, "benchmark": 15}, independent_runs=[1, 2, 3])}
+    assert seeded["Decoding / independent runs $K$"] == "greedy 1 + sampled 4 episodes / 3 (seeds 1, 2 and 3)"
+    assert {k: v for k, v in seeded.items() if "independent" not in k} == {k: v for k, v in rows.items() if "independent" not in k}

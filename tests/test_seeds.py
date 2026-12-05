@@ -354,6 +354,17 @@ def test_aggregate_seeds_writes_every_table_and_the_tables_and_figures_follow(tm
     for name in ("seed_paired", "seed_training_window", "seed_mask_statistics", "seed_per_instance", "seed_runs"):
         assert (tmp_path / "tables" / f"{name}.tex").exists() and (tmp_path / "tables" / f"{name}.csv").exists(), name
     assert not (tmp_path / "tables" / "seed_mask_switch.tex").exists()                 # the optional diagnostic was not run
+    summary = (tmp_path / "tables" / "seed_mask_summary.tex").read_text(encoding="utf-8")
+    assert "Quantity & Seed 1 & Seed 2 & Seed 3" in summary and "Pruned pairs (\\%) & 2.50 & 2.50 & 2.50" in summary
+    assert "Configurations with a changed greedy episode & -- & -- & --" in summary   # no mask-switch record: dashes
+    pd.DataFrame([{"run_id": "run2", "instance_id": "all", "same_greedy": 2, "n_instances": 3, "eta_on": 0.7, "eta_off": 0.6,
+                   "sampled_on": 0.6, "sampled_off": 0.5}]).to_csv(tmp_path / "seeds" / "mask_switch.csv", index=False)
+    tables.seed_mask_summary()
+    summary = (tmp_path / "tables" / "seed_mask_summary.tex").read_text(encoding="utf-8")
+    assert "Configurations with a changed greedy episode & -- & 1 of 3 & --" in summary
+    assert "Greedy $\\eta$ (mask on / off) & -- & 0.7000 / 0.6000 & --" in summary
+    (tmp_path / "seeds" / "mask_switch.csv").unlink()
+    (tmp_path / "tables" / "seed_mask_switch.tex").unlink(missing_ok=True)
 
     figures = tmp_path / "paper_assets_figures"
     sys.path.insert(0, str(ROOT / "paper_assets" / "figures" / "src"))
@@ -399,3 +410,23 @@ def test_mask_switch_table():
     total = table[table["instance_id"] == "all"].iloc[0]
     assert total["same_greedy"] == 2 and total["n_instances"] == 3 and total["eta_on"] == pytest.approx(0.7)
     assert total["sampled_on"] == pytest.approx(0.6) and total["sampled_off"] == pytest.approx(16 / 30)
+
+
+def test_policy_check_compares_recorded_and_new_episodes():
+    """tools/verify_policies.py: episodes are matched on instance, decoding and episode number."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("verify_policies", ROOT / "tools" / "verify_policies.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    recorded = pd.DataFrame(_eval_rows("ours", "run2", [6, 7, 8]) + _eval_rows("ours", "run2", [5, 6, 7], decode="sample"))
+    new = pd.DataFrame(_eval_rows("ours", "run2", [6, 7, 9]))                    # greedy only, one episode differs
+    new.loc[1, "decision_count"] = 21
+    table = module.compare("ours", "run2", recorded, new)
+    assert len(table) == 3 and set(table["decode"]) == {"greedy"}                # sampled episodes were not repeated
+    rows = table.set_index("instance_id")
+    assert rows["same_orders"].tolist() == [False, True, True]                   # sorted by instance id: DDT1600 first
+    assert rows.loc["DDT900_num10", "same_decisions"] == False and rows.loc["DDT500_num10", "same_decisions"] == True  # noqa: E712
+    assert rows.loc["DDT1600_num10", ["completed_recorded", "completed_new"]].tolist() == [8, 9]
+    assert module.policy_file(ROOT / "result" / "no_such_method" / "run1") is None
+    assert "ours" in module.default_methods()
