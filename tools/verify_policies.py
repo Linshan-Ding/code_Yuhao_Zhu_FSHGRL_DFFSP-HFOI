@@ -14,11 +14,12 @@ of on-time orders and the number of decisions of every episode are compared with
 whose greedy episodes differ is not the policy that was evaluated, or it was run with other software versions
 (use the versions recorded in the run's config_snapshot.yaml: the greedy action is a maximum over scores, and
 another PyTorch version can change the last digits of those scores).
-Products: result/seeds/policy_check/<method>/run<k>/eval_results.csv (the new records) and
-result/seeds/policy_check.csv, one row per run, instance and decoding with the recorded and the new counts and
-the columns ``same_orders`` and ``same_decisions``; the versions of Python and PyTorch of the check are part
-of every row. Runs without a policy file are listed and left out. A run whose new records exist is not evaluated
-again, so the command can be repeated; ``--report`` only compares what is there.
+Products: result/seeds/policy_check/<method>/run<k>/eval_results.csv (the new records) with versions.yaml (the
+versions of Python and PyTorch that produced them) and result/seeds/policy_check.csv, one row per run, instance
+and decoding with the recorded and the new counts and the columns ``same_orders`` and ``same_decisions``; the
+columns ``python`` and ``torch`` of a row are the versions written with the new records of its run, not those
+of the machine that writes the table. Runs without a policy file are listed and left out. A run whose new records
+exist is not evaluated again, so the command can be repeated; ``--report`` only compares what is there.
 With ``--instances`` the check is a quick one on the named instances: the new records go to a temporary folder,
 nothing in the repository is written, and every episode is printed with its verdict.
 The exit code is 0 when every greedy episode has the recorded number of on-time orders, 1 otherwise.
@@ -45,6 +46,7 @@ from result.csvio import write_csv_stable  # noqa: E402
 
 SOURCES = ("best_val_checkpoint.pt", "policy.pt")
 KEYS = ["instance_id", "decode", "episode"]
+VERSIONS = "versions.yaml"
 
 
 def default_methods() -> list:
@@ -54,6 +56,24 @@ def default_methods() -> list:
 
 def policy_file(run_dir: Path) -> Path | None:
     return next((run_dir / name for name in SOURCES if (run_dir / name).exists()), None)
+
+
+def current_versions() -> dict:
+    import torch
+
+    return {"python": platform.python_version(), "torch": str(torch.__version__)}
+
+
+def write_versions(out: Path) -> None:
+    """The versions of this interpreter, which is the one that runs the evaluation, next to the new records."""
+    (out.parent / VERSIONS).write_text(yaml.safe_dump(current_versions(), sort_keys=True), encoding="utf-8")
+
+
+def read_versions(out: Path) -> dict:
+    """The versions written with the new records ``out``; empty strings when none were written."""
+    path = out.parent / VERSIONS
+    stored = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
+    return {key: str(stored.get(key, "")) for key in ("python", "torch")}
 
 
 def evaluate(method: str, run: str, source: Path, out: Path, decode: str, episodes: int, tiers, threads: int,
@@ -69,6 +89,8 @@ def evaluate(method: str, run: str, source: Path, out: Path, decode: str, episod
     log = out.with_suffix(".log")
     with open(log, "w", encoding="utf-8") as handle:
         code = subprocess.call(cmd, cwd=str(ROOT), env=env, stdout=handle, stderr=subprocess.STDOUT)
+    if code == 0:
+        write_versions(out)
     print(f"[{'OK' if code == 0 else 'FAIL'}] {method}/{run}: evaluation {'finished' if code == 0 else 'failed, see ' + str(log)}",
           flush=True)
     return code
@@ -127,7 +149,8 @@ def main() -> None:
         print(f"[SKIP] result/{name}: no policy file ({' or '.join(SOURCES)}), the run cannot be evaluated again", flush=True)
     if not pairs:
         raise SystemExit("[FAIL] no run with a policy file and a recorded evaluation")
-    print(f"[RUN] {len(jobs)} evaluation(s) on {args.jobs} process(es); {len(pairs) - len(jobs)} already recorded", flush=True)
+    print(f"[RUN] {len(jobs)} evaluation(s) on {args.jobs} process(es); "
+          f"{sum(1 for *_, out in pairs if out.exists())} already recorded", flush=True)
     if jobs:
         with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
             codes = list(pool.map(lambda job: evaluate(*job), jobs))
@@ -136,12 +159,11 @@ def main() -> None:
     tables = []
     for method, run, recorded, out in pairs:
         if out.exists():
-            tables.append(compare(method, run, pd.read_csv(recorded, low_memory=False), pd.read_csv(out, low_memory=False)))
+            table = compare(method, run, pd.read_csv(recorded, low_memory=False), pd.read_csv(out, low_memory=False))
+            versions = read_versions(out)
+            table["python"], table["torch"] = versions["python"], versions["torch"]
+            tables.append(table)
     check = pd.concat(tables, ignore_index=True)
-    import torch
-
-    check["python"] = platform.python_version()
-    check["torch"] = torch.__version__
     if quick:
         for row in check.itertuples():
             same = row.same_orders and row.same_decisions
@@ -153,10 +175,11 @@ def main() -> None:
         print(f"[CHECK] {out_dir.parent / (out_dir.name + '.csv')}")
     for decode, part in check.groupby("decode"):
         runs = part.groupby(["method", "run_id"])["same_orders"].all()
+        versions = sorted({f"Python {row.python or 'not recorded'}, PyTorch {row.torch or 'not recorded'}"
+                           for row in part[["python", "torch"]].drop_duplicates().itertuples()})
         print(f"[CHECK] {decode}: {int(part['same_orders'].sum())} of {len(part)} episodes with the recorded number of "
               f"on-time orders, {int(part['same_decisions'].sum())} with the recorded number of decisions; "
-              f"{int(runs.sum())} of {len(runs)} runs agree on every episode (Python {platform.python_version()}, "
-              f"PyTorch {torch.__version__})", flush=True)
+              f"{int(runs.sum())} of {len(runs)} runs agree on every episode ({'; '.join(versions)})", flush=True)
     greedy = check[check["decode"] == "greedy"]
     if not quick:
         for row in greedy[~greedy["same_orders"]].itertuples():

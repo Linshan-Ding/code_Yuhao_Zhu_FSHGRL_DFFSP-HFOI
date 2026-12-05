@@ -4,8 +4,9 @@ val_every iterations; raw trace, centred moving average and the validation-selec
 each panel scaled to the range of its own curve. COMPARATORS adds a last panel with the smoothed validation
 fulfilment of the listed learned methods (conv_<method>.csv written by result/aggregate.py); the manuscript
 compares the learned methods on the test configurations instead, so it is empty. With several training runs
-(FSHGRL_RUNS, see _common.py) the figure has one row of these panels per run, each with the checkpoint selected
-in that run. Zero-argument: edit INSTANCES / COMPARATORS.
+(FSHGRL_RUNS, see _common.py) the runs are overlaid in the panel of each validation instance: one colour, line
+style and marker per run, the moving average as the line of the run, the single validations as a thin light
+trace and the checkpoint selected in that run as a marker. Zero-argument: edit INSTANCES / COMPARATORS.
 """
 import re
 

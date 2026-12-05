@@ -412,13 +412,18 @@ def test_mask_switch_table():
     assert total["sampled_on"] == pytest.approx(0.6) and total["sampled_off"] == pytest.approx(16 / 30)
 
 
-def test_policy_check_compares_recorded_and_new_episodes():
-    """tools/verify_policies.py: episodes are matched on instance, decoding and episode number."""
+def _verify_module():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("verify_policies", ROOT / "tools" / "verify_policies.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_policy_check_compares_recorded_and_new_episodes():
+    """tools/verify_policies.py: episodes are matched on instance, decoding and episode number."""
+    module = _verify_module()
     recorded = pd.DataFrame(_eval_rows("ours", "run2", [6, 7, 8]) + _eval_rows("ours", "run2", [5, 6, 7], decode="sample"))
     new = pd.DataFrame(_eval_rows("ours", "run2", [6, 7, 9]))                    # greedy only, one episode differs
     new.loc[1, "decision_count"] = 21
@@ -430,3 +435,34 @@ def test_policy_check_compares_recorded_and_new_episodes():
     assert rows.loc["DDT1600_num10", ["completed_recorded", "completed_new"]].tolist() == [8, 9]
     assert module.policy_file(ROOT / "result" / "no_such_method" / "run1") is None
     assert "ours" in module.default_methods()
+
+
+def test_policy_check_labels_rows_with_the_versions_of_their_records(tmp_path):
+    """The versions of a check are those written with its new records, not those of the machine that reads them."""
+    module = _verify_module()
+    out = tmp_path / "ours" / "run2" / "eval_results.csv"
+    out.parent.mkdir(parents=True)
+    assert module.read_versions(out) == {"python": "", "torch": ""}                  # records without a versions file
+    (out.parent / module.VERSIONS).write_text("python: 3.10.20\ntorch: 2.1.2+cpu\n", encoding="utf-8")
+    assert module.read_versions(out) == {"python": "3.10.20", "torch": "2.1.2+cpu"}
+    module.write_versions(out)                                                       # what an evaluation writes
+    assert module.read_versions(out) == module.current_versions()
+
+
+def test_recorded_policy_check_covers_every_run_that_holds_a_policy():
+    """result/seeds/policy_check.csv: one block per run with a policy file, every instance of the run's recorded
+    evaluation in it, every greedy episode with the recorded counts, and the versions of each block equal to the
+    versions file written with the block's records."""
+    module = _verify_module()
+    check = pd.read_csv(ROOT / "result" / "seeds" / "policy_check.csv", dtype={"python": str, "torch": str})
+    inventory = pd.read_csv(ROOT / "result" / "seeds" / "runs.csv")
+    with_policy = {(m, r) for m, r, has in zip(inventory["method"], inventory["run_id"], inventory["policy_file"]) if has}
+    assert with_policy and set(zip(check["method"], check["run_id"])) == with_policy
+    assert bool(check["same_orders"].all()) and bool(check["same_decisions"].all())
+    for (method, run), block in check.groupby(["method", "run_id"]):
+        recorded = pd.read_csv(ROOT / "result" / method / run / "eval_results.csv", low_memory=False)
+        greedy = recorded[recorded["decode"] == "greedy"]
+        assert sorted(block["instance_id"]) == sorted(greedy["instance_id"]), (method, run)
+        versions = module.read_versions(ROOT / "result" / "seeds" / "policy_check" / method / run / "eval_results.csv")
+        assert set(block["python"]) == {versions["python"]} and set(block["torch"]) == {versions["torch"]}, (method, run)
+        assert versions["python"] and versions["torch"], (method, run)

@@ -200,10 +200,10 @@ python scripts/run_all.py
 | 表 13（到达模式） | `tables/seed_generalization_arrival.tex` | `result/seeds/seed_summary.csv` | run_13 |
 | 表 14、图 14（阈值敏感性，run 1 的策略） | `tables/sensitivity.tex`、`figures/generated/sensitivity_threshold` | `result/sensitivity.csv` | run_10、run_09 |
 | 表 15（掩码的作用量） | `tables/seed_mask_summary.tex` | `result/seeds/seed_mask_stats.csv`、`mask_switch.csv` | run_13、run_14 |
-| 图 7（验证曲线，三次训练） | `figures/generated/seeds/train_curve` | `result/ours/run<k>/val_curve.csv` | run_15 |
+| 图 7（验证曲线，每个验证算例一个面板，三次训练叠放） | `figures/generated/seeds/train_curve` | `result/ours/run<k>/val_curve.csv`、`train_meta.yaml` | run_15 |
 | 附录 A（精确求解） | `tables/seeds/milp_small_compact.tex` | `result/milp/milp_results.csv`、`result/seeds/eval_results.csv` | run_08、run_15 |
 | 附录 C（采样解码） | `tables/seeds/sampled_decoding.tex` | `result/seeds/eval_results.csv` | run_15 |
-| 附录 E（各次训练、训练池读数） | `tables/seed_runs.tex`、`tables/seed_training_window.tex` | `result/seeds/runs.csv`、`seed_training_window.csv` | run_13 |
+| 附录 E（训练池读数） | `tables/seed_training_window.tex` | `result/seeds/seed_training_window.csv` | run_13 |
 | 工业案例表 | 案例数据不在本仓库（现场使用文中的派工规则，表中最优规则结果即现场做法） | — | — |
 
 论文要素（公式、设置）与代码文件、函数、配置键、测试的对应见 `docs/paper-code-map.md`。
@@ -376,7 +376,7 @@ run 会以 `[WAIT]` 列出，统计表按已有的 run 计算，并在末尾打�
 表（`paper_assets/tables/`，各带同名 CSV）：`seed_replication.tex`（各方法三个种子的基准档均值、均值、标准差、FSHGRL 的差值与
 胜出的种子数）、`seed_paired.tex`、`seed_factorial.tex`、`seed_training_window.tex`、`seed_mask_statistics.tex`、
 `seed_per_instance.tex`（15 个配置 × 8 个方法的跨种子均值）、`seed_generalization_arrival.tex`、`seed_generalization_small.tex`、
-`seed_runs.tex`。图（`paper_assets/figures/generated/`）：`seed_replication`（各方法每个种子的基准档均值、范围与均值）、
+`seed_runs.tex`（24 次训练的清单，仓库记录，稿件不用）。图（`paper_assets/figures/generated/`）：`seed_replication`（各方法每个种子的基准档均值、范围与均值）、
 `seed_training_fluid`（流体引导 2×2 四个方法的训练池曲线，线为跨种子均值、带为种子范围）、`seed_training_methods`
 （其余四个方法分别对 FSHGRL 的小图）。读数的定义与事先约定的判读规则见 `docs/experiment-spec.md` §7。
 
@@ -386,7 +386,7 @@ run 会以 `[WAIT]` 列出，统计表按已有的 run 计算，并在末尾打�
   `config_equals_first_run` 全为 True；
 - `result/seeds/integer_check.csv` 全部 `ok`；
 - 需要入库的新文件：`result/<method>/run2/`、`result/<method>/run3/`（含 `policy.pt`，每个 1–3.5 MB、16 个合计约 50 MB；
-  run 1 的策略文件另有 6 个：FSHGRL 与五个变体）；
+  run 1 的策略文件另有 8 个，24 次训练各有一个）；
   其余检查点已被 `.gitignore` 排除）、
   `result/seeds/`、`paper_assets/tables/seed_*`、`paper_assets/figures/generated/seed_*`。`policy.pt` 是评测所用策略的权重与配置，
   有了它可以不重训而重复评测，例如
@@ -444,11 +444,12 @@ python -m pytest -q tests/test_paper_products.py
 python tools/verify_policies.py
 ```
 
-24 次训练中 22 次的策略文件在仓库里（HSDDQN 与 HGNN-PPO 的 run 1 没有策略文件，只有训练日志与评测记录）。仓库里的
-`policy_check.csv` 是在训练集群以外的另一台机器上、用记录的版本（Python 3.10、PyTorch 2.1.2）对这 22 个策略所做的核验：
-726 条贪心回合的按期订单数与决策次数全部与记录相同。换用 PyTorch 2.15 时，22 个策略中有 16 个仍逐回合相同，FSHGRL-NG 的三个
-策略、FSHGRL-NF 的 run 2 以及 FSHGRL-NA、FSHGRL-NM 的 run 1 有回合不同（`result/seeds/policy_check_pytorch215.csv`），所以逐回合
-核验要用记录的版本（`docs/known-issues.md` 第 28 条）。加上采样回合一并比对（采样依赖随机数发生器，同样要用记录的版本）：
+24 次训练的策略文件都在仓库里。仓库里的 `policy_check.csv` 是在训练集群以外的另一台机器上、用记录的版本（Python 3.10、
+PyTorch 2.1.2）对这 24 个策略所做的核验：792 条贪心回合的按期订单数与决策次数全部与记录相同。每个 run 的新评测记录旁有
+`versions.yaml`，记下核验所用的 Python 与 PyTorch 版本，表中 `python`、`torch` 两列取自它，换一台机器重新汇总不会改写已有的行。
+换用 PyTorch 2.15 时，24 个策略中有 18 个仍逐回合相同，FSHGRL-NG 的三个策略、FSHGRL-NF 的 run 2 以及 FSHGRL-NA、FSHGRL-NM 的
+run 1 有回合不同（`result/seeds/policy_check_pytorch215.csv`），所以逐回合核验要用记录的版本（`docs/known-issues.md` 第 28 条）。
+加上采样回合一并比对（采样依赖随机数发生器，同样要用记录的版本）：
 
 ```
 python tools/verify_policies.py --decode both --methods ours --runs 2
