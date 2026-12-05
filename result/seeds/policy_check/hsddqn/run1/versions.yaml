@@ -1,0 +1,2 @@
+python: 3.10.20
+torch: 2.1.2+cpu

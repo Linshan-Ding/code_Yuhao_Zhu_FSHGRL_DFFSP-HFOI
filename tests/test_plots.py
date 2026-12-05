@@ -121,16 +121,27 @@ def test_paper_figures_from_synthetic_frames(tmp_path):
     shifted = curves.assign(fulfillment_rate=curves["fulfillment_rate"] + 0.05)
     fig_runs = plot_validation_runs([curves, val_curve, shifted], out / "val_runs", checkpoints=[90, 50, None],
                                     run_labels=["Seed 1", "Seed 2", "Seed 3"])             # frames and a CSV path
-    assert len(fig_runs.axes) == 6 and fig_runs.axes[0].get_title(loc="left").startswith("(a) Seed 1")
-    assert fig_runs.axes[5].get_title(loc="left").startswith("(f) Seed 3")
-    assert fig_runs.axes[0].get_ylim() == fig_runs.axes[4].get_ylim()                  # one y-range per instance
-    assert fig_runs.axes[0].get_ylim()[1] > 0.34                                       # it covers the shifted run
-    assert [t.get_text() for t in fig_runs.axes[0].texts] == ["90: 0.29"] and not fig_runs.axes[4].texts
-    assert [t.get_text() for t in fig_runs.legends[0].get_texts()] == ["Validation fulfillment", "Moving average (9)",
-                                                                       "Selected checkpoint"]
+    assert len(fig_runs.axes) == 2                                                     # one panel per instance
+    assert [a.get_title(loc="left") for a in fig_runs.axes] == ["(a) DDT500_num50", "(b) DDT1200_num100"]
+    first = fig_runs.axes[0]
+    averages = [line for line in first.lines if line.get_linewidth() > 1.0]            # the line of each run
+    traces = [line for line in first.lines if line.get_linewidth() < 1.0 and line.get_marker() == "None"]
+    marks = [line for line in first.lines if line.get_marker() != "None"]              # selected checkpoints
+    assert len(averages) == 3 and len(traces) == 3 and len(marks) == 2                 # the third run selects none
+    assert len({line.get_color() for line in averages}) == 3                           # one colour per run,
+    assert [line.get_color() for line in traces] == [line.get_color() for line in averages]   # shared by its marks
+    assert [(m.get_xdata()[0], round(float(m.get_ydata()[0]), 2)) for m in marks] == [(90.0, 0.29), (50.0, 0.25)]
+    assert first.get_ylim()[0] < 0.2 and first.get_ylim()[1] > 0.34                    # it covers the shifted run
+    assert not first.texts                                                             # no text on a curve
+    assert [t.get_text() for t in fig_runs.legends[0].get_texts()] == ["Seed 1 (selected iteration 90)",
+                                                                       "Seed 2 (selected iteration 50)", "Seed 3"]
     assert (out / "val_runs.pdf").stat().st_size > 1000
+    plain = plot_validation_runs([curves, shifted], checkpoints=[90, 50], raw=False)
+    assert all(line.get_linewidth() > 1.0 or line.get_marker() != "None" for line in plain.axes[0].lines)
     with pytest.raises(ValueError):
         plot_validation_runs([])
+    with pytest.raises(ValueError):
+        plot_validation_runs([curves] * 4)                                             # more runs than run styles
     plot_decision_time_methods(points, ["ours", "dqn"], out / "timem")
     plot_quality_time_tradeoff(points, [("", ["ours", "nf", "dqn", "mor"])], out / "tradeoff_log", log_x=True, unit="ms",
                                label_fontsize=7)

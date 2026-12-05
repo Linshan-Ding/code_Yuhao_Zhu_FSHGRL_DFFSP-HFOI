@@ -46,6 +46,12 @@ METHOD_STYLE = {
     "rrc": (OI["sky"], (0, (3, 1, 1, 1)), "v"),
 }
 RULE_LIKE = {"fifo", "mor", "mwkr", "random", "rrc"}       # drawn with hollow markers in scatter plots
+# One style per training run where the runs of one method share an axis: colour, line style and marker. The
+# three colours pass the colour-vision checks pairwise, and line style and marker repeat the identity.
+# RUN_MARKER_SIZE gives the three marker shapes the same visual weight.
+RUN_STYLE = [(OI["blue"], "-", "o"), (OI["vermilion"], (0, (4.5, 1.6)), "s"),
+             (OI["green"], (0, (4.5, 1.4, 1.1, 1.4)), "^")]
+RUN_MARKER_SIZE = {"o": 5.0, "s": 4.6, "^": 5.6}
 # Neutral tones of the figures in which one method is the subject and the row label or the panel title names the
 # others: CONTEXT for the compared learned method, MUTED for the rules. Both keep a colour difference of at
 # least 15 (OKLab x 100) to the blue of the proposed method and a contrast of at least 3:1 on white.
@@ -394,62 +400,65 @@ def plot_validation_panels(val_curve_csv, conv_series: Sequence, out_stem=None,
 def plot_validation_runs(run_curves: Sequence, out_stem=None,
                          instances: Sequence[str] = ("DDT500_num50", "DDT1200_num100"),
                          checkpoints: Sequence | None = None, run_labels: Sequence[str] | None = None,
-                         smooth_window: int = 9, width_mm: float = 181, panel_height_mm: float = 36,
-                         instance_labels: dict | None = None, y_margin: float = 0.06):
-    """The validation figure for several training runs: one row of panels per run and one column per validation
-    instance, every panel as in ``plot_validation_panels`` (raw trace of that run's val_curve.csv, its centred
-    moving average and the checkpoint selected in that run, an open circle with its value). ``run_curves`` holds
-    one val_curve frame or CSV path per run, ``checkpoints`` the selected iteration of each run and ``run_labels``
-    the row names. The panels of a column share the y-axis, so the runs compare directly, and the legend sits
-    below the figure."""
+                         smooth_window: int = 9, width_mm: float = 181, height_mm: float = 62,
+                         instance_labels: dict | None = None, y_margin: float = 0.06, raw: bool = True):
+    """The validation figure for several training runs: one panel per validation instance with the runs overlaid.
+    Every run keeps one entry of RUN_STYLE in both panels: the centred moving average of its validation fulfillment
+    is the line of the run (colour and line style), the single validations are a thin light trace in the same
+    colour (``raw=False`` leaves them out) and the checkpoint selected in the run is a filled marker with a white
+    ring at the value that validation gave on the instance of the panel. ``run_curves`` holds one val_curve frame
+    or CSV path per run, ``checkpoints`` the selected iteration of each run (None for a run without one) and
+    ``run_labels`` the names of the runs. The legend sits below the panels and names every run with its selected
+    iteration, so no text lies on a curve."""
+    from matplotlib.lines import Line2D
+
     frames = [c if isinstance(c, pd.DataFrame) else pd.read_csv(c) for c in run_curves]
     if not frames:
         raise ValueError("plot_validation_runs needs the validation curve of at least one run")
+    if len(frames) > len(RUN_STYLE):
+        raise ValueError(f"plot_validation_runs overlays at most {len(RUN_STYLE)} runs, got {len(frames)}")
     checkpoints = list(checkpoints) if checkpoints is not None else [None] * len(frames)
     run_labels = list(run_labels) if run_labels is not None else [f"Run {i + 1}" for i in range(len(frames))]
     instance_labels = instance_labels or {}
-    use_scifig(width_mm, 12 + panel_height_mm * len(frames))
-    fig, axes = plt.subplots(len(frames), len(instances), sharex=True, sharey="col", squeeze=False)
-    letters = iter("abcdefghijklmnopqrstuvwxyz")
-    for row, (frame, checkpoint, run_label) in enumerate(zip(frames, checkpoints, run_labels)):
-        for column, instance in enumerate(instances):
-            axis = axes[row][column]
+    use_scifig(width_mm, height_mm)
+    fig, axes = plt.subplots(1, len(instances), squeeze=False)
+    axes = axes[0]
+    for letter, axis, instance in zip("abcdefgh", axes, instances):
+        low, high = [], []
+        for (colour, linestyle, marker), frame, checkpoint, run_label in zip(RUN_STYLE, frames, checkpoints, run_labels):
             part = frame[frame["instance_id"] == instance].sort_values("epoch")
             if part.empty:
                 raise ValueError(f"{run_label}: no validation rows for instance {instance}")
             x = part["epoch"].astype(float).values
             y = part["fulfillment_rate"].astype(float).values
-            axis.plot(x, y, color=OI["sky"], lw=0.7, alpha=0.6, label="Validation fulfillment")
-            axis.plot(x, smooth(pd.Series(y), smooth_window).values, color=OI["vermilion"], lw=1.1,
-                      label=f"Moving average ({smooth_window})")
-            if checkpoint is not None:
-                hit = part[part["epoch"] == checkpoint]
-                if not hit.empty:
-                    value = float(hit["fulfillment_rate"].iloc[0])
-                    axis.scatter([checkpoint], [value], s=26, facecolors="none", edgecolors="black", linewidths=0.8,
-                                 zorder=4, label="Selected checkpoint")
-                    left = checkpoint > 0.5 * (float(x.min()) + float(x.max()))       # keep the text inside the frame
-                    axis.annotate(f"{int(checkpoint)}: {value:.2f}", (checkpoint, value), textcoords="offset points",
-                                  xytext=(-5, 5) if left else (5, 5), ha="right" if left else "left", fontsize=7)
-            axis.set_xlim(float(x.min()), float(x.max()))
-            label = instance_labels.get(instance, instance)
-            axis.set_title(f"({next(letters)}) {run_label}, {label}", loc="left", fontsize=8)
-    for column, instance in enumerate(instances):               # one y-range per column, from every run
-        values = pd.concat([f[f["instance_id"] == instance]["fulfillment_rate"].astype(float) for f in frames])
-        pad = max(float(values.max() - values.min()), 1e-6) * y_margin
-        axes[0][column].set_ylim(float(values.min()) - pad, float(values.max()) + 3.5 * pad)
-        axes[-1][column].set_xlabel("Iteration")
-    for row in axes:
-        row[0].set_ylabel("Fulfillment rate")
-    handles, names = [], []
-    for axis in axes.ravel():                                   # a run without a checkpoint row must not drop a key
-        for handle, name in zip(*axis.get_legend_handles_labels()):
-            if name not in names:
-                handles.append(handle)
-                names.append(name)
-    fig.legend(handles, names, loc="lower center", ncol=len(handles), frameon=False, fontsize=7,
-               bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handletextpad=0.5)
-    fig.tight_layout(rect=(0.0, 0.045 if len(frames) > 1 else 0.1, 1.0, 1.0))
+            if raw:
+                axis.plot(x, y, color=colour, lw=0.4, alpha=0.26, zorder=1)
+            axis.plot(x, smooth(pd.Series(y), smooth_window).values, color=colour, ls=linestyle, lw=1.25, zorder=2)
+            hit = part[part["epoch"] == checkpoint] if checkpoint is not None else part.iloc[:0]
+            if not hit.empty:
+                axis.plot([float(checkpoint)], [float(hit["fulfillment_rate"].iloc[0])], ls="", marker=marker,
+                          markersize=RUN_MARKER_SIZE[marker], markerfacecolor=colour, markeredgecolor="white",
+                          markeredgewidth=0.8, zorder=4)
+            low.append((float(x.min()), float(y.min())))
+            high.append((float(x.max()), float(y.max())))
+        x_min, x_max = min(v[0] for v in low), max(v[0] for v in high)
+        y_min, y_max = min(v[1] for v in low), max(v[1] for v in high)
+        x_pad, y_pad = 0.015 * max(x_max - x_min, 1e-6), y_margin * max(y_max - y_min, 1e-6)
+        axis.set_xlim(x_min - x_pad, x_max + x_pad)                 # a marker at the last validation stays whole
+        axis.set_ylim(y_min - y_pad, y_max + y_pad)
+        axis.set_xlabel("Iteration")
+        axis.set_title(f"({letter}) {instance_labels.get(instance, instance)}", loc="left", fontsize=8)
+    axes[0].set_ylabel("Validation fulfillment rate")
+    handles = []
+    for (colour, linestyle, marker), checkpoint, run_label in zip(RUN_STYLE, checkpoints, run_labels):
+        selected = checkpoint is not None
+        handles.append(Line2D([], [], color=colour, ls=linestyle, lw=1.25, marker=marker if selected else None,
+                              markersize=RUN_MARKER_SIZE[marker], markerfacecolor=colour, markeredgecolor="white",
+                              markeredgewidth=0.8,
+                              label=f"{run_label} (selected iteration {int(checkpoint)})" if selected else run_label))
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False, fontsize=7,
+               bbox_to_anchor=(0.5, 0.0), columnspacing=2.2, handlelength=3.4, handletextpad=0.6)
+    fig.tight_layout(rect=(0.0, 0.06, 1.0, 1.0), w_pad=1.6)
     if out_stem:
         save(fig, out_stem)
     return fig
