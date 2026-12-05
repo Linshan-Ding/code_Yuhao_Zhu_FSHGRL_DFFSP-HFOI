@@ -2,22 +2,22 @@
 fulfilment of the FSHGRL policy (result/ours/run1/val_curve.csv: one greedy episode per validation instance every
 val_every iterations; raw trace, centred moving average and the validation-selected checkpoint of train_meta.yaml),
 each panel scaled to the range of its own curve. COMPARATORS adds a last panel with the smoothed validation
-fulfilment of the listed learned methods (result/conv_<method>.csv written by result/aggregate.py); the manuscript
-compares the learned methods on the test configurations instead, so it is empty. Zero-argument: edit INSTANCES /
-COMPARATORS / RUN.
+fulfilment of the listed learned methods (conv_<method>.csv written by result/aggregate.py); the manuscript
+compares the learned methods on the test configurations instead, so it is empty. With several training runs
+(FSHGRL_RUNS, see _common.py) the figure has one row of these panels per run, each with the checkpoint selected
+in that run. Zero-argument: edit INSTANCES / COMPARATORS.
 """
 import re
 
 import pandas as pd
 import yaml
-from _common import OUT_DIR, RESULT, require
+from _common import AGG_DIR, OUT_DIR, RESULT, RUNS, require
 
-from result.plot import plot_validation_panels
+from result.plot import plot_validation_panels, plot_validation_runs
 from result.stats import METHOD_LABELS
 
 INSTANCES = ["DDT500_num50", "DDT1200_num100"]
 COMPARATORS: list[str] = []                       # e.g. ["ours", "hsddqn", "hgnn_ppo"] for a third panel
-RUN = "run1"
 
 
 def _instance_label(instance_id: str) -> str:
@@ -25,8 +25,8 @@ def _instance_label(instance_id: str) -> str:
     return f"(DDT, S) = ({match.group(1)}, {match.group(2)})" if match else instance_id
 
 
-def _checkpoint(val_curve: pd.DataFrame) -> int | None:
-    meta = RESULT / "ours" / RUN / "train_meta.yaml"
+def _checkpoint(run: str, val_curve: pd.DataFrame) -> int | None:
+    meta = RESULT / "ours" / run / "train_meta.yaml"
     if meta.exists():
         value = (yaml.safe_load(meta.read_text(encoding="utf-8")) or {}).get("best_val_iteration")
         if value is not None:
@@ -36,16 +36,22 @@ def _checkpoint(val_curve: pd.DataFrame) -> int | None:
 
 
 def main() -> None:
-    val_curve = RESULT / "ours" / RUN / "val_curve.csv"
-    if not require(val_curve):
+    curves = [RESULT / "ours" / run / "val_curve.csv" for run in RUNS]
+    if not require(*curves):
         return
-    frame = pd.read_csv(val_curve)
-    series = [(pd.read_csv(RESULT / f"conv_{m}.csv"), m) for m in COMPARATORS if (RESULT / f"conv_{m}.csv").exists()]
-    files = plot_validation_panels(val_curve, series, OUT_DIR / "train_curve", instances=INSTANCES,
-                                   checkpoint=_checkpoint(frame), smooth_window=9, labels=METHOD_LABELS,
-                                   instance_labels={i: _instance_label(i) for i in INSTANCES},
-                                   width_mm=181, height_mm=58)
-    print(f"[FIG] {files}")
+    frames = [pd.read_csv(path) for path in curves]
+    labels = {i: _instance_label(i) for i in INSTANCES}
+    if len(RUNS) > 1:
+        fig = plot_validation_runs(frames, OUT_DIR / "train_curve", instances=INSTANCES,
+                                   checkpoints=[_checkpoint(run, frame) for run, frame in zip(RUNS, frames)],
+                                   run_labels=[f"Seed {run[3:]}" for run in RUNS], smooth_window=9,
+                                   instance_labels=labels)
+    else:
+        series = [(pd.read_csv(AGG_DIR / f"conv_{m}.csv"), m) for m in COMPARATORS if (AGG_DIR / f"conv_{m}.csv").exists()]
+        fig = plot_validation_panels(curves[0], series, OUT_DIR / "train_curve", instances=INSTANCES,
+                                     checkpoint=_checkpoint(RUNS[0], frames[0]), smooth_window=9, labels=METHOD_LABELS,
+                                     instance_labels=labels, width_mm=181, height_mm=58)
+    print(f"[FIG] {fig}")
 
 
 if __name__ == "__main__":

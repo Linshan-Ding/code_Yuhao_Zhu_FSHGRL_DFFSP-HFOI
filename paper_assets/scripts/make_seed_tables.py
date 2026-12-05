@@ -23,7 +23,12 @@ Zero-argument; booktabs tabular bodies under paper_assets/tables/ (FSHGRL_TABLE_
 - seed_runs.tex               the runs themselves: seed, iterations, selected checkpoint and its validation mean,
                               wall-clock time;
 - seed_mask_switch.tex        only when scripts/run_14_mask_switch.py has been run: per FSHGRL run the greedy and
-                              sampled fulfilment on the test configurations with the fluid mask on and off.
+                              sampled fulfilment on the test configurations with the fluid mask on and off;
+- seed_mask_summary.tex       the fluid mask in the runs of FSHGRL on one line per run: the pruned share and the
+                              removed pairs in training and in the greedy evaluation and, for the runs of the
+                              mask-switch diagnostic, the number of test configurations whose greedy episode changes
+                              when the mask is switched off and the greedy and sampled fulfilment with the mask on
+                              and off (``--`` for a run without that record).
 """
 from __future__ import annotations
 
@@ -276,6 +281,60 @@ def seed_mask_switch() -> None:
     _write_csv("seed_mask_switch", table)
 
 
+def seed_mask_summary(method: str = "ours") -> None:
+    """The fluid mask in the runs of ``method``, one column per run: the statistics of the mask in training and in
+    the greedy evaluation and, where recorded, the outcome of switching the mask off (``--`` otherwise)."""
+    stats = _read("seed_mask_stats")
+    if stats is None:
+        return
+    stats = stats[stats["method"] == method]
+    if stats.empty:
+        return
+    switch_path = SEEDS / "mask_switch.csv"
+    switch = pd.read_csv(switch_path) if switch_path.exists() else pd.DataFrame(columns=["run_id", "instance_id"])
+    totals = switch[switch["instance_id"] == "all"].set_index("run_id")
+    stats = stats.assign(run=stats["run_id"].str.replace("run", "").astype(int)).sort_values("run")
+    episodes = int(stats["eval_episodes"].dropna().iloc[0]) if stats["eval_episodes"].notna().any() else 0
+    columns, flat = [], []
+    for _, r in stats.iterrows():
+        total = totals.loc[r["run_id"]] if r["run_id"] in totals.index else None
+        changed = None if total is None else int(total["n_instances"]) - int(total["same_greedy"])
+        columns.append([
+            f"{_fmt(r.get('train_pruned_pct_mean'), 2)} / {_fmt(r.get('train_pruned_pct_max'), 2)}",
+            _fmt(r.get("train_removed_pairs_per_episode"), 1), _fmt(r.get("eval_pruned_pct"), 2),
+            f"{_fmt(r.get('eval_removed_pairs_per_episode'), 1)} / {_fmt(r.get('eval_removed_pairs_max'), 0)}",
+            f"{int(r['eval_episodes_with_removal'])} of {int(r['eval_episodes'])}",
+            "--" if total is None else f"{changed} of {int(total['n_instances'])}",
+            "--" if total is None else f"{_fmt(total['eta_on'])} / {_fmt(total['eta_off'])}",
+            "--" if total is None else f"{_fmt(total['sampled_on'])} / {_fmt(total['sampled_off'])}"])
+        flat.append({"method": method, "run_id": r["run_id"], "train_pruned_pct_mean": r.get("train_pruned_pct_mean"),
+                     "train_pruned_pct_max": r.get("train_pruned_pct_max"),
+                     "train_removed_pairs_per_episode": r.get("train_removed_pairs_per_episode"),
+                     "eval_pruned_pct": r.get("eval_pruned_pct"),
+                     "eval_removed_pairs_per_episode": r.get("eval_removed_pairs_per_episode"),
+                     "eval_removed_pairs_max": r.get("eval_removed_pairs_max"),
+                     "eval_episodes_with_removal": r.get("eval_episodes_with_removal"), "eval_episodes": r.get("eval_episodes"),
+                     "changed_greedy_mask_off": changed,
+                     "eta_on": None if total is None else total["eta_on"], "eta_off": None if total is None else total["eta_off"],
+                     "sampled_on": None if total is None else total["sampled_on"],
+                     "sampled_off": None if total is None else total["sampled_off"]})
+    quantities = ["Pruned pairs (\\%, mean / max over the iterations)", "Removed pairs per episode",
+                  "Pruned pairs (\\%)", "Removed pairs per episode (mean / max)", "Configurations with a removal",
+                  "Configurations with a changed greedy episode", "Greedy $\\eta$ (mask on / off)",
+                  "Sampled $\\eta$ (mask on / off)"]
+    groups = {0: "Training", 2: f"Greedy evaluation on the {episodes} test configurations",
+              5: "Mask switched off at evaluation time"}
+    width = len(columns) + 1
+    rows = []
+    for index, quantity in enumerate(quantities):
+        if index in groups:
+            rows.append([f"\\multicolumn{{{width}}}{{l}}{{{groups[index]}}}"])
+        rows.append([f"\\quad {quantity}"] + [column[index] for column in columns])
+    header = ["Quantity"] + [f"Seed {int(r)}" for r in stats["run"]]
+    _write("seed_mask_summary", header, rows, align="l" + "r" * len(columns))
+    _write_csv("seed_mask_summary", pd.DataFrame(flat))
+
+
 def main() -> None:
     seed_replication()
     seed_paired()
@@ -286,6 +345,7 @@ def main() -> None:
     seed_generalization_tables()
     seed_runs()
     seed_mask_switch()
+    seed_mask_summary()
 
 
 if __name__ == "__main__":

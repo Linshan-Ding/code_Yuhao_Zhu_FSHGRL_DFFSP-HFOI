@@ -314,7 +314,8 @@ def plot_advantage_heatmap(advantage: pd.DataFrame, methods: Sequence[str], out_
         for j in range(matrix.shape[1]):
             value = matrix[i, j]
             if not math.isnan(value):
-                ax.text(i, j, f"{value:.1f}", ha="center", va="center", fontsize=fontsize,
+                shown = round(float(value), 1) + 0.0                # a rounding residue must not print as -0.0
+                ax.text(i, j, f"{shown:.1f}", ha="center", va="center", fontsize=fontsize,
                         color="white" if abs(value) > 0.6 * limit else "black")
     if mean_column and matrix.size:
         ax.axvline(len(rows) - 1.5, color="black", lw=0.6)
@@ -390,11 +391,76 @@ def plot_validation_panels(val_curve_csv, conv_series: Sequence, out_stem=None,
     return fig
 
 
+def plot_validation_runs(run_curves: Sequence, out_stem=None,
+                         instances: Sequence[str] = ("DDT500_num50", "DDT1200_num100"),
+                         checkpoints: Sequence | None = None, run_labels: Sequence[str] | None = None,
+                         smooth_window: int = 9, width_mm: float = 181, panel_height_mm: float = 36,
+                         instance_labels: dict | None = None, y_margin: float = 0.06):
+    """The validation figure for several training runs: one row of panels per run and one column per validation
+    instance, every panel as in ``plot_validation_panels`` (raw trace of that run's val_curve.csv, its centred
+    moving average and the checkpoint selected in that run, an open circle with its value). ``run_curves`` holds
+    one val_curve frame or CSV path per run, ``checkpoints`` the selected iteration of each run and ``run_labels``
+    the row names. The panels of a column share the y-axis, so the runs compare directly, and the legend sits
+    below the figure."""
+    frames = [c if isinstance(c, pd.DataFrame) else pd.read_csv(c) for c in run_curves]
+    if not frames:
+        raise ValueError("plot_validation_runs needs the validation curve of at least one run")
+    checkpoints = list(checkpoints) if checkpoints is not None else [None] * len(frames)
+    run_labels = list(run_labels) if run_labels is not None else [f"Run {i + 1}" for i in range(len(frames))]
+    instance_labels = instance_labels or {}
+    use_scifig(width_mm, 12 + panel_height_mm * len(frames))
+    fig, axes = plt.subplots(len(frames), len(instances), sharex=True, sharey="col", squeeze=False)
+    letters = iter("abcdefghijklmnopqrstuvwxyz")
+    for row, (frame, checkpoint, run_label) in enumerate(zip(frames, checkpoints, run_labels)):
+        for column, instance in enumerate(instances):
+            axis = axes[row][column]
+            part = frame[frame["instance_id"] == instance].sort_values("epoch")
+            if part.empty:
+                raise ValueError(f"{run_label}: no validation rows for instance {instance}")
+            x = part["epoch"].astype(float).values
+            y = part["fulfillment_rate"].astype(float).values
+            axis.plot(x, y, color=OI["sky"], lw=0.7, alpha=0.6, label="Validation fulfillment")
+            axis.plot(x, smooth(pd.Series(y), smooth_window).values, color=OI["vermilion"], lw=1.1,
+                      label=f"Moving average ({smooth_window})")
+            if checkpoint is not None:
+                hit = part[part["epoch"] == checkpoint]
+                if not hit.empty:
+                    value = float(hit["fulfillment_rate"].iloc[0])
+                    axis.scatter([checkpoint], [value], s=26, facecolors="none", edgecolors="black", linewidths=0.8,
+                                 zorder=4, label="Selected checkpoint")
+                    left = checkpoint > 0.5 * (float(x.min()) + float(x.max()))       # keep the text inside the frame
+                    axis.annotate(f"{int(checkpoint)}: {value:.2f}", (checkpoint, value), textcoords="offset points",
+                                  xytext=(-5, 5) if left else (5, 5), ha="right" if left else "left", fontsize=7)
+            axis.set_xlim(float(x.min()), float(x.max()))
+            label = instance_labels.get(instance, instance)
+            axis.set_title(f"({next(letters)}) {run_label}, {label}", loc="left", fontsize=8)
+    for column, instance in enumerate(instances):               # one y-range per column, from every run
+        values = pd.concat([f[f["instance_id"] == instance]["fulfillment_rate"].astype(float) for f in frames])
+        pad = max(float(values.max() - values.min()), 1e-6) * y_margin
+        axes[0][column].set_ylim(float(values.min()) - pad, float(values.max()) + 3.5 * pad)
+        axes[-1][column].set_xlabel("Iteration")
+    for row in axes:
+        row[0].set_ylabel("Fulfillment rate")
+    handles, names = [], []
+    for axis in axes.ravel():                                   # a run without a checkpoint row must not drop a key
+        for handle, name in zip(*axis.get_legend_handles_labels()):
+            if name not in names:
+                handles.append(handle)
+                names.append(name)
+    fig.legend(handles, names, loc="lower center", ncol=len(handles), frameon=False, fontsize=7,
+               bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handletextpad=0.5)
+    fig.tight_layout(rect=(0.0, 0.045 if len(frames) > 1 else 0.1, 1.0, 1.0))
+    if out_stem:
+        save(fig, out_stem)
+    return fig
+
+
 def plot_decision_time_methods(frame: pd.DataFrame, methods: Sequence[str], out_stem=None, labels: dict | None = None,
-                               column: str = "decision_time_ms", width_mm: float = 181, height_mm: float = 52,
+                               column: str = "decision_time_ms", width_mm: float = 181, height_mm: float = 58,
                                ymax: float | None = None):
     """Decision time per step in milliseconds for several methods: (a) versus DDT (mean over S), (b) versus S
-    (mean over DDT); the y axis starts at zero so that the spread between configurations is read at its true size."""
+    (mean over DDT); the y axis starts at zero so that the spread between configurations is read at its true size
+    and ends a quarter above the largest plotted value. The legend sits below the axes, so it covers no curve."""
     labels = labels or {}
     use_scifig(width_mm, height_mm)
     fig, axes = plt.subplots(1, 2)
@@ -409,7 +475,7 @@ def plot_decision_time_methods(frame: pd.DataFrame, methods: Sequence[str], out_
         by_scale = data.groupby("scale")[column].mean()
         axes[0].plot(by_ddt.index, by_ddt.values, color=colour, ls=linestyle, marker=marker, label=labels.get(method, method))
         axes[1].plot(by_scale.index, by_scale.values, color=colour, ls=linestyle, marker=marker, label=labels.get(method, method))
-        top = max(top, float(np.nanmax(data[column])))
+        top = max(top, float(np.nanmax(by_ddt.values)), float(np.nanmax(by_scale.values)))
     axes[0].set_xlabel("DDT")
     axes[0].set_ylabel("Decision time per step (ms)")
     axes[0].set_xticks(sorted(frame["ddt"].unique()))
@@ -419,8 +485,10 @@ def plot_decision_time_methods(frame: pd.DataFrame, methods: Sequence[str], out_
     for letter, axis in zip("ab", axes):
         axis.set_ylim(0.0, limit)
         axis.text(-0.08, 1.03, f"({letter})", transform=axis.transAxes, ha="right", va="bottom", fontsize=8)
-    axes[0].legend(loc="lower right")
-    fig.tight_layout()
+    handles, names = axes[0].get_legend_handles_labels()
+    fig.legend(handles, names, loc="lower center", ncol=max(1, len(handles)), frameon=False, fontsize=7,
+               bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handlelength=2.6, handletextpad=0.5)
+    fig.tight_layout(rect=(0.0, 0.09, 1.0, 1.0))
     if out_stem:
         save(fig, out_stem)
     return fig

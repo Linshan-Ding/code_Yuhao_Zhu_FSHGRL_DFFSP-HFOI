@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -15,7 +16,7 @@ from result.aggregate import aggregate, point_estimates  # noqa: E402
 from result.plot import (METHOD_STYLE, aggregate_curves, plot_advantage_heatmap, plot_convergence,  # noqa: E402
                          plot_decision_time, plot_decision_time_methods, plot_method_boxplot, plot_paired_gains,
                          plot_quality_time_tradeoff, plot_sensitivity, plot_training_trace, plot_validation_panels,
-                         style_of)
+                         plot_validation_runs, style_of)
 from result.stats import advantage_table  # noqa: E402
 
 
@@ -116,6 +117,20 @@ def test_paper_figures_from_synthetic_frames(tmp_path):
     assert len(fig2.axes) == 2 and fig2.axes[0].get_title(loc="left").startswith("(a)")
     low, high = fig2.axes[0].get_ylim()
     assert 0.0 < low < 0.2 and 0.29 < high < 0.5                                       # scaled to the panel's own data
+    curves = pd.DataFrame(rows)
+    shifted = curves.assign(fulfillment_rate=curves["fulfillment_rate"] + 0.05)
+    fig_runs = plot_validation_runs([curves, val_curve, shifted], out / "val_runs", checkpoints=[90, 50, None],
+                                    run_labels=["Seed 1", "Seed 2", "Seed 3"])             # frames and a CSV path
+    assert len(fig_runs.axes) == 6 and fig_runs.axes[0].get_title(loc="left").startswith("(a) Seed 1")
+    assert fig_runs.axes[5].get_title(loc="left").startswith("(f) Seed 3")
+    assert fig_runs.axes[0].get_ylim() == fig_runs.axes[4].get_ylim()                  # one y-range per instance
+    assert fig_runs.axes[0].get_ylim()[1] > 0.34                                       # it covers the shifted run
+    assert [t.get_text() for t in fig_runs.axes[0].texts] == ["90: 0.29"] and not fig_runs.axes[4].texts
+    assert [t.get_text() for t in fig_runs.legends[0].get_texts()] == ["Validation fulfillment", "Moving average (9)",
+                                                                       "Selected checkpoint"]
+    assert (out / "val_runs.pdf").stat().st_size > 1000
+    with pytest.raises(ValueError):
+        plot_validation_runs([])
     plot_decision_time_methods(points, ["ours", "dqn"], out / "timem")
     plot_quality_time_tradeoff(points, [("", ["ours", "nf", "dqn", "mor"])], out / "tradeoff_log", log_x=True, unit="ms",
                                label_fontsize=7)

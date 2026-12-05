@@ -13,7 +13,8 @@ tier, benchmark by default), ``ablation_results.csv``, ``advantage_table.csv``, 
 ``conv_<method>.csv`` (convergence curves: the validation objective of ``result/<method>/run*/val_curve.csv``
 averaged over the validation instances and runs in the generalisation layout, the incumbent objective of
 ``curve.csv`` in the per-instance layout; ``--runs`` names the run folders that enter, so that the base
-experiment stays apart from the additional runs of the seed replication, see ``result/seeds.py``), and:
+experiment stays apart from the additional runs of the seed replication, see ``result/seeds.py``; ``--runs-dir``
+names the folder that holds the ``<method>/run<k>/`` folders when it is not ``--out-dir``), and:
 ``integer_check.csv`` (every (instance, method, decode) group: S x n_episodes x mean eta must be an integer,
 the count of on-time orders; a violation aborts the aggregation) and ``generalization.csv`` (zero-shot
 results per method and evaluation tier: K runs, mean +- std of eta, completed_mean, the best deterministic
@@ -148,9 +149,13 @@ def generalization_table(points: pd.DataFrame, rules=DETERMINISTIC_RULE_METHODS)
 
 
 def aggregate(eval_path: Path, out_dir: Path, reference: str = "ours", paired_tier: str = "benchmark",
-              runs=None) -> dict:
-    """``runs``: names of the run folders (``run1``, ...) whose curves enter ``conv_<method>.csv``; None = all."""
+              runs=None, runs_dir: Path | None = None) -> dict:
+    """``runs``: names of the run folders (``run1``, ...) whose curves enter ``conv_<method>.csv``; None = all.
+    ``runs_dir``: the folder with the ``<method>/run<k>/`` folders of those curves; None = ``out_dir``. With the
+    records of several training runs in ``eval_path`` every table is computed on the per-instance means over the
+    runs (``paired_tests.csv`` then equals the paired test of ``result/seeds.py``)."""
     keep_runs = {str(r) if str(r).startswith("run") else f"run{r}" for r in runs} if runs else None
+    runs_dir = Path(runs_dir) if runs_dir is not None else out_dir
     raw = load_eval_results(eval_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     written = {}
@@ -203,7 +208,7 @@ def aggregate(eval_path: Path, out_dir: Path, reference: str = "ours", paired_ti
             write_csv_stable(table, out_dir / "friedman.csv")
             written["friedman"] = out_dir / "friedman.csv"
 
-    for method_dir in sorted(p for p in out_dir.iterdir()
+    for method_dir in sorted(p for p in runs_dir.iterdir()
                              if p.is_dir() and p.name not in SCRATCH_DIRS and not p.name.startswith(("pilot_", "test_"))):
         def selected(paths: list) -> list:
             return [p for p in paths if keep_runs is None or Path(p).parent.name in keep_runs]
@@ -232,6 +237,8 @@ def main() -> None:
                         help=f"method ids left out of every product (also read from {EXCLUDE_ENV})")
     parser.add_argument("--runs", nargs="*", default=None,
                         help="run folders whose curves enter conv_<method>.csv (run1 run2 ...; default: all)")
+    parser.add_argument("--runs-dir", default=None,
+                        help="folder that holds the <method>/run<k>/ folders (default: --out-dir)")
     args = parser.parse_args()
     if args.exclude_methods:
         os.environ[EXCLUDE_ENV] = ",".join(str(m) for m in args.exclude_methods)
@@ -241,7 +248,10 @@ def main() -> None:
     out_dir = out_dir if out_dir.is_absolute() else ROOT / out_dir
     if not eval_path.exists():
         raise SystemExit(f"[FAIL] {eval_path} not found: run scripts/run_07_eval_main.py first")
-    written = aggregate(eval_path, out_dir, args.reference, args.paired_tier, runs=args.runs)
+    runs_dir = None
+    if args.runs_dir:
+        runs_dir = Path(args.runs_dir) if Path(args.runs_dir).is_absolute() else ROOT / args.runs_dir
+    written = aggregate(eval_path, out_dir, args.reference, args.paired_tier, runs=args.runs, runs_dir=runs_dir)
     for name, path in written.items():
         print(f"[AGGREGATE] {name}: {path}")
 

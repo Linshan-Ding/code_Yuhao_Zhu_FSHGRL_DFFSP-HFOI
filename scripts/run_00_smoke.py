@@ -2,8 +2,9 @@
 and mask on) on three training-pool instances with validation on two val instances (configs/smoke.yaml after
 the base configuration), evaluate the best validation checkpoint on those two val instances, run the dispatching
 rules on them once, aggregate, draw the figures and build the tables. Then the chain of the seed replication on
-the same scale: scripts run_11 to run_13 with --smoke (two methods, runs 1 and 2, two iterations each) and the
-optional mask-switch diagnostic run_14. Last, the unit tests of the reward identity and the statistics.
+the same scale: scripts run_11 to run_13 with --smoke (two methods, runs 1 and 2, two iterations each), the
+optional mask-switch diagnostic run_14 and the tables and figures over the runs (run_15). Last, the unit tests of
+the reward identity and the statistics.
 --smoke bypasses the training-parameter gate; nothing here is paper data (everything goes to result/smoke/)."""
 import os
 import shutil
@@ -44,8 +45,9 @@ for script in FIGURE_SCRIPTS:
     run_py(script, env=env)
 run_py("paper_assets/scripts/make_tables.py", env=env)
 
-step("smoke: seed replication chain (run_11 to run_13 and the optional run_14, two methods x runs 1 and 2)")
-for script in ("run_11_train_seeds.py", "run_12_eval_seeds.py", "run_13_aggregate_seeds.py", "run_14_mask_switch.py"):
+step("smoke: seed replication chain (run_11 to run_13, the optional run_14 and run_15, two methods x runs 1 and 2)")
+for script in ("run_11_train_seeds.py", "run_12_eval_seeds.py", "run_13_aggregate_seeds.py", "run_14_mask_switch.py",
+               "run_15_paper_seeds.py"):
     run_py(f"scripts/{script}", "--smoke")
 
 step("smoke: unit tests (reward identity, rule baselines, statistics, seed replication)")
@@ -56,4 +58,5 @@ done(t0, ROOT / "result" / RUN / "curve.csv", ROOT / "result" / RUN / "val_curve
      SMOKE_DIR / "figures", SMOKE_DIR / "tables" / "comparison_pdr.tex", SMOKE_DIR / "seeds" / "eval_results.csv",
      SMOKE_DIR / "seeds" / "seed_summary.csv", SMOKE_DIR / "seeds" / "seed_paired.csv",
      SMOKE_DIR / "seeds" / "mask_switch.csv", SMOKE_DIR / "tables" / "seed_replication.tex",
-     SMOKE_DIR / "figures" / "seed_replication.pdf")
+     SMOKE_DIR / "figures" / "seed_replication.pdf", SMOKE_DIR / "tables" / "seeds" / "ablation.tex",
+     SMOKE_DIR / "figures" / "seeds" / "train_curve.pdf")

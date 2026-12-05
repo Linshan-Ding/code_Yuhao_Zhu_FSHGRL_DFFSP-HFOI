@@ -27,6 +27,14 @@ paper_assets/tables/ (FSHGRL_TABLE_DIR) from result/ (FSHGRL_RESULT_DIR):
 - milp_small_compact.tex  the MILP check of the manuscript appendix (the paper's model only).
 Every table is also written as CSV next to the .tex file (same name).
 The environment variable FSHGRL_EXCLUDE_METHODS (comma-separated method ids) leaves methods out of every table.
+
+Without arguments every table is written from the base experiment (one training run per method). Table names
+as arguments write those tables only (``runs`` = the tables that depend on the training runs). Three more
+environment variables let the same generators write the tables
+of several training runs (scripts/run_15_paper_seeds.py): FSHGRL_EVAL_FILE names the evaluation records
+(result/seeds/eval_results.csv: the cells are then means over the runs), FSHGRL_AGG_DIR the folder of the
+aggregates of result/aggregate.py and FSHGRL_RUNS the run folders behind the training statistics and the number
+of independent runs of Table 6 (comma-separated, ``1,2,3``).
 """
 from __future__ import annotations
 
@@ -52,6 +60,31 @@ TABLES = Path(os.environ.get("FSHGRL_TABLE_DIR", ROOT / "paper_assets" / "tables
 INSTANCES = Path(os.environ.get("FSHGRL_INSTANCES_DIR", ROOT / "data" / "instances"))
 CONFIG_FILES = ["configs/instance.yaml", "configs/env.yaml", "configs/algo.yaml"]
 PAIRED_TIER = "benchmark"
+TRAINED_METHODS = ("ours", "nfe", "nm", "nf", "ng", "na", "hsddqn", "hgnn_ppo")
+
+
+def _override(name: str) -> Path | None:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return None
+    path = Path(value)
+    return path if path.is_absolute() else ROOT / path
+
+
+def _eval_file() -> Path:
+    """Evaluation records behind the tables: result/eval_results.csv, or the file named by FSHGRL_EVAL_FILE."""
+    return _override("FSHGRL_EVAL_FILE") or RESULT / "eval_results.csv"
+
+
+def _agg_dir() -> Path:
+    """Folder of the aggregates of result/aggregate.py: result/, or the folder named by FSHGRL_AGG_DIR."""
+    return _override("FSHGRL_AGG_DIR") or RESULT
+
+
+def _run_names() -> list:
+    """Run folders behind the training statistics: FSHGRL_RUNS (``1,2,3`` or ``run1 run2``), default run1."""
+    names = [t for t in re.split(r"[,\s]+", os.environ.get("FSHGRL_RUNS", "")) if t]
+    return [n if n.startswith("run") else f"run{n}" for n in names] or ["run1"]
 
 
 def _fmt(value, digits=4):
@@ -121,7 +154,7 @@ def _write_csv(name: str, frame: pd.DataFrame) -> Path:
 
 
 def _points():
-    path = RESULT / "eval_results.csv"
+    path = _eval_file()
     if not path.exists():
         print(f"[SKIP] {path} missing")
         return None
@@ -130,7 +163,7 @@ def _points():
 
 # -- benchmark tables (paper Tables 7-11) --------------------------------------------------------------------
 def ablation() -> None:
-    path = RESULT / "ablation_results.csv"
+    path = _agg_dir() / "ablation_results.csv"
     if not path.exists():
         print(f"[SKIP] {path} missing")
         return
@@ -151,7 +184,7 @@ def comparison(name: str, methods: list, tier: str = PAIRED_TIER) -> None:
         frame = frame[frame["tier"] == tier]
     present = [m for m in methods if (frame["method"] == m).any()]
     if not present:
-        print(f"[SKIP] none of {methods} in {RESULT / 'eval_results.csv'}")
+        print(f"[SKIP] none of {methods} in {_eval_file()}")
         return
     pivot_rate = frame.pivot_table(index=["ddt", "scale"], columns="method", values="fulfillment_rate", aggfunc="mean")
     pivot_time = frame.pivot_table(index=["ddt", "scale"], columns="method", values="decision_time_ms", aggfunc="mean")
@@ -194,7 +227,7 @@ def _write_grouped(name: str, present: list, rows: list) -> Path:
 
 
 def wilcoxon() -> None:
-    path = RESULT / "paired_tests.csv"
+    path = _agg_dir() / "paired_tests.csv"
     if not path.exists():
         print(f"[SKIP] {path} missing")
         return
@@ -278,9 +311,20 @@ def _device_text(device) -> str:
     return "GPU" if name.startswith(("cuda", "gpu", "mps")) else "CPU" if name.startswith("cpu") else str(device)
 
 
-def hyperparameter_rows(config: dict | None = None, runs: dict | None = None, counts: dict | None = None) -> list:
+def _seed_list(seeds) -> str:
+    """``[1, 2, 3]`` -> ``seeds 1, 2 and 3``."""
+    names = [str(s) for s in seeds]
+    if len(names) == 1:
+        return f"seed {names[0]}"
+    return "seeds " + ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def hyperparameter_rows(config: dict | None = None, runs: dict | None = None, counts: dict | None = None,
+                        independent_runs=None) -> list:
     """``(block, parameter, value)`` triples of the paper's Table 6, read from the configuration and written as
-    prose rather than as configuration values (threshold in powers of ten, CPU / GPU, instance sets)."""
+    prose rather than as configuration values (threshold in powers of ten, CPU / GPU, instance sets).
+    ``independent_runs``: the seeds of the training runs behind the tables (run k uses seed k); None reads the
+    number of runs of the base experiment from configs/runs.yaml."""
     cfg = config if config is not None else _load_config()
     runs = runs if runs is not None else (yaml.safe_load((ROOT / "configs" / "runs.yaml").read_text(encoding="utf-8")) or {})
     counts = counts if counts is not None else _tier_counts()
@@ -340,13 +384,16 @@ def hyperparameter_rows(config: dict | None = None, runs: dict | None = None, co
         ("Evaluation", "Model selection",
          f"best validation mean (greedy episode per validation instance every {train.get('val_every', 50)} iterations)"),
         ("Evaluation", "Decoding / independent runs $K$",
-         f"greedy 1 + sampled {eval_cfg.get('sampled_episodes', 10)} episodes / {runs.get('ours', 3)}"),
+         f"greedy 1 + sampled {eval_cfg.get('sampled_episodes', 10)} episodes / "
+         + (f"{len(independent_runs)} ({_seed_list(independent_runs)})" if independent_runs
+            else f"{runs.get('ours', 3)}")),
     ]
     return rows
 
 
 def hyperparameters() -> None:
-    rows = hyperparameter_rows()
+    seeds = [int(name[3:]) for name in _run_names()] if os.environ.get("FSHGRL_RUNS", "").strip() else None
+    rows = hyperparameter_rows(independent_runs=seeds)
     _write("hyperparameters", ["Block", "Parameter", "Value"], [[b, p, v] for b, p, v in rows], align="lll")
     _write_csv("hyperparameters", pd.DataFrame(rows, columns=["block", "parameter", "value"]))
 
@@ -378,8 +425,9 @@ def instance_statistics(tier: str = "benchmark") -> None:
 
 
 def _policy_small_eta(method: str = "ours", tier: str = "small") -> dict:
-    """Per-instance greedy eta of ``method`` on ``tier`` from eval_results.csv (empty when absent)."""
-    path = RESULT / "eval_results.csv"
+    """Per-instance greedy eta of ``method`` on ``tier`` from eval_results.csv (empty when absent); the mean over
+    the training runs when the records hold several."""
+    path = _eval_file()
     if not path.exists():
         return {}
     frame = point_estimates(load_eval_results(path))
@@ -505,7 +553,7 @@ def sensitivity() -> None:
 def sampled_decoding(tier: str = PAIRED_TIER) -> None:
     """Appendix B: mean fulfilment of the ten sampled episodes of every learned policy per benchmark
     configuration (eval_results.csv rows with decode = sample), with the mean over configurations."""
-    path = RESULT / "eval_results.csv"
+    path = _eval_file()
     if not path.exists():
         print(f"[SKIP] {path} missing")
         return
@@ -560,8 +608,10 @@ def generator_settings() -> None:
 def evaluation_statistics(method: str = "ours", tier: str = PAIRED_TIER) -> None:
     """``evaluation_statistics.tex/.csv``: quantities of the greedy benchmark evaluation of ``method`` quoted in the
     manuscript text (candidate pairs before / after the mask, pruned share, fallback rate, decisions per episode,
-    time per decision and the shares of the LP, the policy forward pass and the observation construction)."""
-    path = RESULT / "eval_results.csv"
+    time per decision and the shares of the LP, the policy forward pass and the observation construction). With
+    the records of several training runs the quantities are means over the runs, the ranges refer to the
+    per-instance means over the runs, and the time per decision and the LP share are also listed per run."""
+    path = _eval_file()
     if not path.exists():
         print(f"[SKIP] {path} missing")
         return
@@ -583,79 +633,158 @@ def evaluation_statistics(method: str = "ours", tier: str = PAIRED_TIER) -> None
         return
     before, after = num["candidate_pairs_mean"].mean(), num["masked_pairs_mean"].mean()
     per_decision = num["infer_time_ms"] / num["decision_count"].where(num["decision_count"] > 0)
-    rows = [("Instances (greedy episodes)", int(len(frame))),
-            ("Candidate pairs per decision before the mask", round(float(before), 3)),
-            ("Candidate pairs per decision after the mask", round(float(after), 3)),
-            ("Pruned pairs (\\%)", round(float((before - after) / before * 100.0), 2) if before else None),
-            ("Fallback rate", round(float(num["mask_fallback_rate"].mean()), 4)),
-            ("Decisions per episode (min / mean / max)",
-             f"{int(num['decision_count'].min())} / {int(round(num['decision_count'].mean()))} / {int(num['decision_count'].max())}"),
-            ("Time per decision (ms, mean / min / max)",
-             f"{per_decision.mean():.1f} / {per_decision.min():.1f} / {per_decision.max():.1f}")]
+    run_ids = sorted(frame["run_id"].astype(str).unique(), key=lambda r: (len(r), r)) if "run_id" in frame.columns else []
+    several = len(run_ids) > 1
+    if several:                                   # ranges over the instances: per-instance means over the runs
+        per_decision_range = per_decision.groupby(frame["instance_id"]).mean()
+        decisions_range = num["decision_count"].groupby(frame["instance_id"]).mean()
+    else:
+        per_decision_range, decisions_range = per_decision, num["decision_count"]
+    rows = ([("Training runs", len(run_ids)), ("Instances (greedy episodes per run)", int(frame["instance_id"].nunique()))]
+            if several else [("Instances (greedy episodes)", int(len(frame)))])
+    rows += [
+        ("Candidate pairs per decision before the mask", round(float(before), 3)),
+        ("Candidate pairs per decision after the mask", round(float(after), 3)),
+        ("Pruned pairs (\\%)", round(float((before - after) / before * 100.0), 2) if before else None),
+        ("Fallback rate", round(float(num["mask_fallback_rate"].mean()), 4)),
+        ("Decisions per episode (min / mean / max)",
+         f"{int(decisions_range.min())} / {int(round(num['decision_count'].mean()))} / {int(decisions_range.max())}"),
+        ("Time per decision (ms, mean / min / max)",
+         f"{per_decision.mean():.1f} / {per_decision_range.min():.1f} / {per_decision_range.max():.1f}")]
     total = num["infer_time_ms"].sum()
     for label, column in (("LP share of the decision time (\\%)", "fluid_ms"), ("Policy share (\\%)", "policy_ms"),
                           ("Observation share (\\%)", "obs_ms")):
         if column in num and total > 0:
             rows.append((label, round(float(num[column].sum() / total * 100.0), 1)))
+    if several:
+        runs = frame["run_id"].astype(str)
+
+        def per_run(value, digits: int) -> str:
+            return " / ".join(f"{value(runs == r):.{digits}f}" for r in run_ids)
+
+        rows.append(("Time per decision per run (ms)", per_run(lambda rows_: per_decision[rows_].mean(), 1)))
+        rows.append(("Pruned pairs per run (\\%)", per_run(
+            lambda rows_: (1.0 - num["masked_pairs_mean"][rows_].mean() / num["candidate_pairs_mean"][rows_].mean()) * 100.0, 2)))
+        if "fluid_ms" in num:
+            rows.append(("LP share per run (\\%)", per_run(
+                lambda rows_: num["fluid_ms"][rows_].sum() / num["infer_time_ms"][rows_].sum() * 100.0, 1)))
     _write("evaluation_statistics", ["Quantity", "Value"], [[k, v] for k, v in rows], align="lr")
     _write_csv("evaluation_statistics", pd.DataFrame(rows, columns=["quantity", "value"]))
 
 
-def training_statistics(methods=("ours", "nfe", "nm", "nf", "ng", "na", "hsddqn", "hgnn_ppo")) -> None:
+def _training_row(method: str, run: str, log: pd.DataFrame, meta: dict) -> dict:
+    steps = pd.to_numeric(log["env_steps"], errors="coerce")
+    per_iter = steps.diff().fillna(steps.iloc[0])
+    before = pd.to_numeric(log.get("candidate_pairs_mean"), errors="coerce")
+    after = pd.to_numeric(log.get("masked_pairs_mean"), errors="coerce")
+    pruned = ((before - after) / before.where(before > 0) * 100.0)
+    hours = float(pd.to_numeric(log["wall_time_s"], errors="coerce").iloc[-1]) / 3600.0
+    return {"method": method, "label": METHOD_LABELS.get(method, method), "run_id": run, "iterations": int(len(log)),
+            "wall_clock_h": round(hours, 1), "transitions_mean": int(round(per_iter.mean())),
+            "transitions_min": int(per_iter.min()), "transitions_max": int(per_iter.max()),
+            "pruned_pct_mean": round(float(pruned.mean()), 2) if pruned.notna().any() else None,
+            "pruned_pct_max": round(float(pruned.max()), 2) if pruned.notna().any() else None,
+            "best_val_iteration": meta.get("best_val_iteration")}
+
+
+def _pooled_training_row(rows: list) -> dict:
+    """The runs of one method as one row: iterations and hours of the runs, transitions per update over every
+    iteration of every run."""
+    total = sum(r["iterations"] for r in rows)
+    hours = [r["wall_clock_h"] for r in rows]
+    pruned = [r["pruned_pct_mean"] for r in rows if r["pruned_pct_mean"] is not None]
+    peaks = [r["pruned_pct_max"] for r in rows if r["pruned_pct_max"] is not None]
+    return {"method": rows[0]["method"], "label": rows[0]["label"], "run_id": "all", "iterations": total,
+            "wall_clock_h": round(sum(hours) / len(hours), 1),
+            "transitions_mean": int(round(sum(r["transitions_mean_exact"] * r["iterations"] for r in rows) / total)),
+            "transitions_min": min(r["transitions_min"] for r in rows),
+            "transitions_max": max(r["transitions_max"] for r in rows),
+            "pruned_pct_mean": round(sum(pruned) / len(pruned), 2) if pruned else None,
+            "pruned_pct_max": max(peaks) if peaks else None,
+            "best_val_iteration": " / ".join("--" if r["best_val_iteration"] is None else str(r["best_val_iteration"])
+                                             for r in rows)}
+
+
+def training_statistics(methods=TRAINED_METHODS, runs=None) -> None:
     """``training_statistics.tex/.csv``: per trained method the wall-clock hours, the transitions per update
     (mean / min / max), the mean and maximum pruned share during training and the selected checkpoint
-    (result/<method>/run1/log.csv and train_meta.yaml)."""
+    (result/<method>/<run>/log.csv and train_meta.yaml). ``runs`` names the run folders (default FSHGRL_RUNS,
+    else run1): one run gives one row per method, several runs give one row per run and a row ``all`` per method
+    (hours averaged over the runs, transitions over every iteration of every run, selected iterations listed)."""
+    runs = list(runs) if runs else _run_names()
+    several = len(runs) > 1
     rows = []
     for method in methods:
-        run = RESULT / method / "run1"
-        log_path = run / "log.csv"
-        if not log_path.exists():
-            continue
-        log = pd.read_csv(log_path)
-        steps = pd.to_numeric(log["env_steps"], errors="coerce")
-        per_iter = steps.diff().fillna(steps.iloc[0])
-        before = pd.to_numeric(log.get("candidate_pairs_mean"), errors="coerce")
-        after = pd.to_numeric(log.get("masked_pairs_mean"), errors="coerce")
-        pruned = ((before - after) / before.where(before > 0) * 100.0)
-        meta = {}
-        meta_path = run / "train_meta.yaml"
-        if meta_path.exists():
-            meta = yaml.safe_load(meta_path.read_text(encoding="utf-8")) or {}
-        hours = float(pd.to_numeric(log["wall_time_s"], errors="coerce").iloc[-1]) / 3600.0
-        rows.append({"method": method, "label": METHOD_LABELS.get(method, method), "iterations": int(len(log)),
-                     "wall_clock_h": round(hours, 1), "transitions_mean": int(round(per_iter.mean())),
-                     "transitions_min": int(per_iter.min()), "transitions_max": int(per_iter.max()),
-                     "pruned_pct_mean": round(float(pruned.mean()), 2) if pruned.notna().any() else None,
-                     "pruned_pct_max": round(float(pruned.max()), 2) if pruned.notna().any() else None,
-                     "best_val_iteration": meta.get("best_val_iteration")})
+        method_rows = []
+        for run in runs:
+            run_dir = RESULT / method / run
+            log_path = run_dir / "log.csv"
+            if not log_path.exists():
+                continue
+            log = pd.read_csv(log_path)
+            meta_path = run_dir / "train_meta.yaml"
+            meta = (yaml.safe_load(meta_path.read_text(encoding="utf-8")) or {}) if meta_path.exists() else {}
+            row = _training_row(method, run, log, meta)
+            steps = pd.to_numeric(log["env_steps"], errors="coerce")
+            row["transitions_mean_exact"] = float(steps.diff().fillna(steps.iloc[0]).mean())
+            method_rows.append(row)
+        if several and method_rows:
+            method_rows.append(_pooled_training_row(method_rows))
+        rows += method_rows
     if not rows:
         print("[SKIP] no training logs")
         return
-    header = ["Method", "Iterations", "Wall-clock (h)", "Transitions per update (mean / min / max)",
-              "Pruned pairs in training (\\%, mean / max)", "Selected iteration"]
-    body = [[r["label"], r["iterations"], _fmt(r["wall_clock_h"], 1),
-             f"{r['transitions_mean']} / {r['transitions_min']} / {r['transitions_max']}",
-             f"{_fmt(r['pruned_pct_mean'], 2)} / {_fmt(r['pruned_pct_max'], 2)}",
-             r["best_val_iteration"] if r["best_val_iteration"] is not None else "--"] for r in rows]
-    _write("training_statistics", header, body, align="lrrrrr")
+    for row in rows:
+        row.pop("transitions_mean_exact", None)
+        if not several:
+            row.pop("run_id", None)
+    header = ["Method"] + (["Run"] if several else []) + [
+        "Iterations", "Wall-clock (h)", "Transitions per update (mean / min / max)",
+        "Pruned pairs in training (\\%, mean / max)", "Selected iteration"]
+    body = [[r["label"]] + ([str(r["run_id"]).replace("run", "")] if several else [])
+            + [r["iterations"], _fmt(r["wall_clock_h"], 1),
+               f"{r['transitions_mean']} / {r['transitions_min']} / {r['transitions_max']}",
+               f"{_fmt(r['pruned_pct_mean'], 2)} / {_fmt(r['pruned_pct_max'], 2)}",
+               r["best_val_iteration"] if r["best_val_iteration"] is not None else "--"] for r in rows]
+    _write("training_statistics", header, body, align="l" + ("l" if several else "") + "rrrrr")
     _write_csv("training_statistics", pd.DataFrame(rows))
 
 
-def main() -> None:
-    ablation()
-    comparison("comparison_pdr", ["ours"] + list(RULE_METHODS))
-    comparison("comparison_drl", ["ours"] + list(DRL_METHODS))
-    wilcoxon()
-    generalization_tables()
-    hyperparameters()
-    instance_statistics("benchmark")
-    milp_small()
-    sensitivity()
-    sampled_decoding()
-    generator_settings()
-    evaluation_statistics()
-    training_statistics()
+TABLE_WRITERS = {
+    "ablation": ablation,
+    "comparison_pdr": lambda: comparison("comparison_pdr", ["ours"] + list(RULE_METHODS)),
+    "comparison_drl": lambda: comparison("comparison_drl", ["ours"] + list(DRL_METHODS)),
+    "wilcoxon": wilcoxon,
+    "generalization": generalization_tables,
+    "hyperparameters": hyperparameters,
+    "instance_statistics": lambda: instance_statistics("benchmark"),
+    "milp_small": milp_small,
+    "sensitivity": sensitivity,
+    "sampled_decoding": sampled_decoding,
+    "generator_settings": generator_settings,
+    "evaluation_statistics": evaluation_statistics,
+    "training_statistics": training_statistics,
+}
+
+
+# the tables whose content depends on the training runs (the others describe the instances, the generator and the
+# threshold sensitivity of the base policy)
+RUN_TABLES = ["ablation", "comparison_pdr", "comparison_drl", "wilcoxon", "generalization", "hyperparameters",
+              "milp_small", "sampled_decoding", "evaluation_statistics", "training_statistics"]
+
+
+def main(names=None) -> None:
+    """Write the tables named in ``names`` (keys of TABLE_WRITERS), all of them by default, in the fixed order;
+    the name ``runs`` stands for RUN_TABLES."""
+    names = list(names) if names else list(TABLE_WRITERS)
+    names = [n for name in names for n in (RUN_TABLES if name == "runs" else [name])]
+    unknown = [n for n in names if n not in TABLE_WRITERS]
+    if unknown:
+        raise SystemExit(f"[FAIL] unknown table(s) {unknown}; known: {', '.join(TABLE_WRITERS)}")
+    for name in TABLE_WRITERS:
+        if name in names:
+            TABLE_WRITERS[name]()
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

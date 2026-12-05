@@ -2,7 +2,7 @@
 the validation objective (1 - fulfilment, mean over the validation instances) versus epoch in the generalisation
 paradigm, the incumbent objective in the per-instance paradigm; mean +- std over runs."""
 import pandas as pd
-from _common import OUT_DIR, RESULT, require
+from _common import AGG_DIR, OUT_DIR, require
 
 from result.plot import plot_convergence
 from result.stats import METHOD_LABELS
@@ -13,11 +13,11 @@ METHODS = ["ours", "nfe", "nm", "nf", "ng", "na", "hsddqn", "hgnn_ppo", "a2c", "
 def main() -> None:
     series = []
     for method in METHODS:
-        path = RESULT / f"conv_{method}.csv"
+        path = AGG_DIR / f"conv_{method}.csv"
         if path.exists():
             series.append((pd.read_csv(path), METHOD_LABELS.get(method, method)))
     if not series:
-        require(RESULT / "conv_ours.csv")
+        require(AGG_DIR / "conv_ours.csv")
         return
     print("[FIG]", plot_convergence(series, OUT_DIR / "convergence", ylabel="Validation objective (1 - fulfilment)"))
 

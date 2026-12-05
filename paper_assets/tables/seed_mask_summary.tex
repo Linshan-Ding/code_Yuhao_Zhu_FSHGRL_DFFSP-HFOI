@@ -1,0 +1,17 @@
+\begin{tabular}{lrrr}
+\toprule
+Quantity & Seed 1 & Seed 2 & Seed 3 \\
+\midrule
+\multicolumn{4}{l}{Training} \\
+\quad Pruned pairs (\%, mean / max over the iterations) & 0.62 / 2.02 & 0.59 / 2.25 & 0.61 / 2.47 \\
+\quad Removed pairs per episode & 6.7 & 6.3 & 6.6 \\
+\multicolumn{4}{l}{Greedy evaluation on the 15 test configurations} \\
+\quad Pruned pairs (\%) & 0.73 & 0.80 & 0.44 \\
+\quad Removed pairs per episode (mean / max) & 9.7 / 36 & 9.7 / 30 & 5.2 / 20 \\
+\quad Configurations with a removal & 12 of 15 & 12 of 15 & 11 of 15 \\
+\multicolumn{4}{l}{Mask switched off at evaluation time} \\
+\quad Configurations with a changed greedy episode & -- & 7 of 15 & 4 of 15 \\
+\quad Greedy $\eta$ (mask on / off) & -- & 0.4367 / 0.4344 & 0.4591 / 0.4589 \\
+\quad Sampled $\eta$ (mask on / off) & -- & 0.4048 / 0.3971 & 0.4051 / 0.4052 \\
+\bottomrule
+\end{tabular}
