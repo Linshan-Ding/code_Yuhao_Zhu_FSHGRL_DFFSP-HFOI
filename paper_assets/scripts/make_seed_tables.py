@@ -73,8 +73,11 @@ def _ordered(methods) -> list:
 
 
 def _signed(value, digits: int = 2) -> str:
+    """Number with its sign; a negative value carries a mathematical minus, not a hyphen."""
     text = _fmt(value, digits)
-    return text if text == "--" or float(value) < 0 else f"+{text}"
+    if text == "--":
+        return text
+    return f"$-${text.lstrip('-')}" if float(value) < 0 else f"+{text}"
 
 
 def seed_replication(tier: str = PAIRED_TIER, reference: str = "ours") -> None:
