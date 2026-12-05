@@ -11,7 +11,7 @@ nm,run3,True,True,3,max_iterations,1000,False,460,0.545,18.14,3.10.18,2.1.2+cu11
 nf,run1,True,True,1,max_iterations,1000,False,210,0.55,11.32,3.10.18,2.1.2+cu118,cuda:0,off,unknown,,True,True,True,
 nf,run2,True,True,2,max_iterations,1000,False,700,0.47,12.81,3.10.18,2.1.2+cu118,cuda:0,off,unknown,5c03cd7a5463a012c26ca87edfe8bb1e7859273e4435e4db492b8e4911ff5565,True,True,True,
 nf,run3,True,True,3,max_iterations,1000,False,570,0.555,13.1,3.10.18,2.1.2+cu118,cuda:0,off,unknown,5c03cd7a5463a012c26ca87edfe8bb1e7859273e4435e4db492b8e4911ff5565,True,True,True,
-ng,run1,True,True,1,max_iterations,1000,False,690,0.475,19.39,3.10.18,2.1.2+cu118,cuda:0,scipy,unknown,,True,True,True,
+ng,run1,True,True,1,max_iterations,1000,False,690,0.475,19.39,3.10.18,2.1.2+cu118,cuda:0,scipy,unknown,,True,False,True,
 ng,run2,True,True,2,max_iterations,1000,False,640,0.485,18.72,3.10.18,2.1.2+cu118,cuda:0,scipy,unknown,5c03cd7a5463a012c26ca87edfe8bb1e7859273e4435e4db492b8e4911ff5565,True,True,True,
 ng,run3,True,True,3,max_iterations,1000,False,840,0.4499999999999999,17.97,3.10.18,2.1.2+cu118,cuda:0,scipy,unknown,5c03cd7a5463a012c26ca87edfe8bb1e7859273e4435e4db492b8e4911ff5565,True,True,True,
 na,run1,True,True,1,max_iterations,1000,False,380,0.55,14.29,3.10.18,2.1.2+cu118,cuda:0,scipy,unknown,,True,True,True,
