@@ -53,3 +53,11 @@
     （`result/logger.py`，换行符归一），与是否有 git 无关，`python tools/code_fingerprint.py` 可在任何检出上重算。
 26. **合并文件的浮点末位**：读入再写出 CSV 时，不同 pandas 版本可能改变浮点数最后一位的写法；合并与聚合脚本经
     `result/csvio.py` 写文件，表的内容不变（数值相对误差 1e-9 内）时保留原文件。
+27. **首个评测算例的计时**：评测进程里第一条回合的计时包含 LP 求解器首次调用的一次性初始化，这部分记在 `fluid_ms` 里。
+    评测按固定顺序进行，基准档的第一个算例是 `DDT500_num50`，所以带流体规划的方法在这一格的每决策时间偏高（FSHGRL 三次训练
+    的均值 21.3 ms，其余十四个配置 13.3–14.2 ms）；不解 LP 的方法（NF、HGNN-PPO、HSDDQN）没有这一现象。论文正文说明了这一点。
+28. **由策略文件重新评测与软件版本**：贪心解码取候选得分的最大者，得分接近时不同版本 PyTorch 的浮点末位差异会改变所选动作，
+    此后整条回合随之不同。用记录的版本（Python 3.10、PyTorch 2.1.2）在另一台机器上重新评测 run 2、run 3 的 16 个策略，
+    528 条贪心回合的按期订单数与决策次数全部与记录相同（`result/seeds/policy_check.csv`）；换用 PyTorch 2.15 时 13 个策略仍
+    逐回合相同，FSHGRL-NG 的两个策略与 FSHGRL-NF 的 run 2 分别有 23、24、14 条回合的按期订单数不同
+    （`result/seeds/policy_check_pytorch215.csv`）。逐回合核验请用记录的版本（`tools/verify_policies.py`，README §12）。

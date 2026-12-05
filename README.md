@@ -8,9 +8,12 @@ Scheduling Problem with High-Frequency Order Insertion*（FSHGRL）。本仓库�
   配置快照、评测记录；run k 固定用种子 k），规则、敏感性与精确求解的记录，以及根级聚合（`eval_results.csv`、
   `paired_tests.csv` 等，对应基础实验 run 1）和三种子补充实验的聚合 `result/seeds/`。训练检查点不入库。
 - `paper_assets/`：表图生成链（`scripts/make_tables.py`、`figures/src/*.py`）及其产物（`tables/*.tex|csv`、
-  `figures/generated/*.pdf|png`）；论文仓库只复制产物。
+  `figures/generated/*.pdf|png`）；论文仓库只复制产物。论文的表图取三次训练的均值，这一版在 `tables/seeds/`、
+  `figures/generated/seeds/` 与 `tables/seed_*`、`figures/generated/seed_*`（§8、§12）；`tables/`、`figures/generated/`
+  根目录下的同名文件是单次训练（run 1）的版本。
 - `docs/`：复现手册 `reproduce.md`、实验设计规格 `experiment-spec.md`、run 矩阵 `run-matrix.md`、对比方法 `baselines.md`、
-  实现说明与已知局限 `known-issues.md`、论文结论与数据文件的对应 `claim-verdicts.md`。
+  实现说明与已知局限 `known-issues.md`、论文结论与数据文件的对应 `claim-verdicts.md`、论文要素与代码的对应
+  `paper-code-map.md`。
 
 实验规模：基础实验每个方法训练 1 次（run 1，种子 1）、1000 轮，验证集为基准算例 `DDT500_num50` 与 `DDT1200_num100`，
 测试集为 15 个基准算例 + 6 个到达模式算例，12 个小算例做精确求解与阈值敏感性（§4–§7）。补充实验为 8 个学习型方法各再
@@ -182,18 +185,28 @@ python scripts/run_all.py
 
 ## 8. 产物与论文表格的对应
 
-| 论文 | 表体 / 数据 | 生成脚本 |
-|---|---|---|
-| 表 5（生成设定与算例统计） | `generator_settings.tex`、`instance_statistics.tex` | run_01、run_09 |
-| 表 6 | `hyperparameters.tex` | run_09 |
-| 表 7、图 8 | `ablation.tex`、`ablation_results.csv`、`advantage_table.csv` | run_09 |
-| 表 8、9、10 | `comparison_pdr_grouped.tex`、`comparison_drl_grouped.tex`、`wilcoxon.tex` | run_09 |
-| 图 7、图 9、图 10、图 11 | `result/ours/run1/val_curve.csv`、`eval_results.csv`、`advantage_table.csv` | run_09 |
-| 表 11（到达模式） | `generalization_arrival.tex`、`generalization.csv` | run_09 |
-| 表 12、图 12（阈值敏感性） | `sensitivity.tex`、`result/sensitivity.csv` | run_10、run_09 |
-| 附录 A（精确求解） | `milp_small_compact.tex`、`result/milp/milp_results.csv` | run_08、run_09 |
-| 附录 C（采样解码） | `sampled_decoding.tex` | run_09 |
-| 工业案例表 | 案例数据不在本仓库（现场使用文中的派工规则，表中最优规则结果即现场做法） | — |
+论文的学习型方法各有三次训练（种子 1、2、3），表图取三次的均值。下表按稿件的编号列出每张表、每幅图的文件与生成脚本；
+`tables/seeds/` 指 `paper_assets/tables/seeds/`，`tables/` 指 `paper_assets/tables/`，图同理。
+
+| 论文 | 表体 / 图 | 数据 | 生成脚本 |
+|---|---|---|---|
+| 表 5（生成设定与算例统计） | `tables/generator_settings.tex`、`tables/instance_statistics.tex` | 配置、`params.yaml` | run_01、run_09 |
+| 表 6（设置） | `tables/seeds/hyperparameters.tex` | 配置文件 | run_15 |
+| 表 7（消融）、图 9 | `tables/seeds/ablation.tex`、`figures/generated/seeds/ablation_paired_gains` | `result/seeds/eval_results.csv` | run_15 |
+| 表 8、图 13（各次训练） | `tables/seed_replication.tex`、`figures/generated/seed_replication` | `result/seeds/seed_summary.csv`、`seed_paired.csv` | run_13 |
+| 表 9（2×2 效应）、图 8（训练池曲线） | `tables/seed_factorial.tex`、`figures/generated/seed_training_fluid` | `result/seeds/seed_factorial.csv`、`seed_training_curve.csv` | run_13 |
+| 表 10、11（规则、学习型对比）、图 10–12 | `tables/seeds/comparison_pdr_grouped.tex`、`comparison_drl_grouped.tex`、`figures/generated/seeds/decision_time_configurations`、`quality_time_tradeoff`、`baseline_advantage_heatmap` | `result/seeds/eval_results.csv` | run_15 |
+| 表 12（配对检验） | `tables/seeds/wilcoxon.tex` | `result/seeds/paper/paired_tests.csv`、`friedman.csv` | run_15 |
+| 表 13（到达模式） | `tables/seed_generalization_arrival.tex` | `result/seeds/seed_summary.csv` | run_13 |
+| 表 14、图 14（阈值敏感性，run 1 的策略） | `tables/sensitivity.tex`、`figures/generated/sensitivity_threshold` | `result/sensitivity.csv` | run_10、run_09 |
+| 表 15（掩码的作用量） | `tables/seed_mask_summary.tex` | `result/seeds/seed_mask_stats.csv`、`mask_switch.csv` | run_13、run_14 |
+| 图 7（验证曲线，三次训练） | `figures/generated/seeds/train_curve` | `result/ours/run<k>/val_curve.csv` | run_15 |
+| 附录 A（精确求解） | `tables/seeds/milp_small_compact.tex` | `result/milp/milp_results.csv`、`result/seeds/eval_results.csv` | run_08、run_15 |
+| 附录 C（采样解码） | `tables/seeds/sampled_decoding.tex` | `result/seeds/eval_results.csv` | run_15 |
+| 附录 E（各次训练、训练池读数） | `tables/seed_runs.tex`、`tables/seed_training_window.tex` | `result/seeds/runs.csv`、`seed_training_window.csv` | run_13 |
+| 工业案例表 | 案例数据不在本仓库（现场使用文中的派工规则，表中最优规则结果即现场做法） | — | — |
+
+论文要素（公式、设置）与代码文件、函数、配置键、测试的对应见 `docs/paper-code-map.md`。
 
 ## 9. 启动方式与并发度
 
@@ -265,6 +278,8 @@ visdom 面板单独建一个配置：Script path 下拉切换为 **Module name**
 | `result/<method>/run{2,3}/`（与 run 1 相同的文件，另有 `policy.pt`） | run_11、run_12（§11） | 三种子补充实验的训练与评测记录 |
 | `result/seeds/*.csv` | run_12、run_13（§11） | 三种子的合并评测记录与统计（各种子均值、均值 ± 标准差、配对检验、流体引导 2×2 效应、训练池读数、掩码统计） |
 | `paper_assets/tables/seed_*.tex|csv`、`paper_assets/figures/generated/seed_*.pdf|png` | run_13（§11） | 三种子补充实验的表图成品 |
+| `result/seeds/paper/*.csv`、`paper_assets/tables/seeds/*.tex|csv`、`paper_assets/figures/generated/seeds/*.pdf|png` | run_15（§12） | 论文表图的三次训练均值版（表 6、7、10–13、A.1、C.1，图 7、9–12） |
+| `result/seeds/policy_check.csv`、`result/seeds/policy_check/` | `tools/verify_policies.py`（§12） | 由策略文件重新评测与记录的逐回合比对 |
 
 `result/` 中已入库的记录是论文实验的记录；每个 run 的 `config_snapshot.yaml` 按运行当时的配置文件记录生效参数。
 
@@ -385,3 +400,58 @@ run 会以 `[WAIT]` 列出，统计表按已有的 run 计算，并在末尾打�
 ```
 python scripts/run_14_mask_switch.py
 ```
+
+## 12. 论文表图与核验
+
+### 12.1 论文表图（三次训练的均值）
+
+论文的表图取三次训练的均值。`run_15` 用与基础实验相同的生成程序（`result/aggregate.py`、`make_tables.py`、图脚本），读入三次训练
+合并后的评测记录 `result/seeds/eval_results.csv`：表中每格是三次训练的均值，配对检验在各配置的跨种子均值上进行，表 6 写明训练
+次数与种子，训练统计逐次列出。脚本会核对它算出的配对检验与 Friedman 秩同 `result/seeds/` 的结果一致，不一致即中止。
+
+```
+python scripts/run_15_paper_seeds.py
+```
+
+产物在独立的文件夹里：`result/seeds/paper/`（聚合）、`paper_assets/tables/seeds/`、`paper_assets/figures/generated/seeds/`，约 10 s。
+单次训练（run 1）的产物（`result/*.csv`、`paper_assets/tables/*.tex`、`paper_assets/figures/generated/*`）与 `result/seeds/` 的文件
+都不会被改动。与训练次数无关的表（算例统计、生成设定）和 run 1 策略的阈值敏感性不在这里重复生成。
+
+### 12.2 三个层次的核验
+
+论文里的每个数字都可以从仓库里的代码和记录重新得到，按代价分三个层次：
+
+| 层次 | 内容 | 需要 | 耗时 |
+|---|---|---|---|
+| 1 | 由评测记录与训练日志生成全部表图 | 不需要训练，不需要 GPU | 各脚本约 10 s |
+| 2 | 由策略文件 `policy.pt` 重新评测，得到评测记录 | Python 3.10、PyTorch 2.1.2，CPU 即可 | 每个策略的贪心回合约 1 min |
+| 3 | 由配置与种子重新训练，得到策略 | GPU | 每次训练 11–19 h |
+
+**第 1 层。** 评测记录每条回合一行（算例、方法、run、解码方式、完成与丢弃的订单数、计时），24 次训练与规则共 9471 行。前两条
+命令重新生成各次训练的统计与论文表图；第三条把两版表格（单次训练版与三次训练均值版）生成到临时文件夹，与仓库里的文件逐字节比对：
+
+```
+python scripts/run_13_aggregate_seeds.py
+python scripts/run_15_paper_seeds.py
+python -m pytest -q tests/test_paper_products.py
+```
+
+**第 2 层。** 对每个带策略文件的 run，在它已评测过的算例上各重跑一条贪心回合（CPU 单线程），与记录逐回合比对按期订单数与
+决策次数，结果写入 `result/seeds/policy_check.csv`：
+
+```
+python tools/verify_policies.py
+```
+
+仓库里的 `policy_check.csv` 是在训练集群以外的另一台机器上、用记录的版本（Python 3.10、PyTorch 2.1.2）对 run 2、run 3 的 16 个策略
+所做的核验：528 条贪心回合的按期订单数与决策次数全部与记录相同。换用 PyTorch 2.15 时，16 个策略中有 13 个仍逐回合相同，
+FSHGRL-NG 的两个策略与 FSHGRL-NF 的 run 2 有回合不同（`result/seeds/policy_check_pytorch215.csv`），所以逐回合核验要用记录的版本
+（`docs/known-issues.md` 第 28 条）。加上采样回合一并比对（采样依赖随机数发生器，同样要用记录的版本）：
+
+```
+python tools/verify_policies.py --decode both --methods ours --runs 2
+```
+
+**第 3 层。** 重新训练：run 1 用 §5 的命令，run 2、run 3 用 §11 的命令；每个 run 的种子、生效配置、软件版本记录在它的
+`config_snapshot.yaml` 里，统计脚本在种子不等于 run 序号或配置与 run 1 不同时中止。在别的硬件上重新训练是重复同一过程，
+不保证逐位复现同一条训练轨迹。

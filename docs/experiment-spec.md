@@ -111,6 +111,8 @@ run 2、run 3 由 `scripts/run_11_train_seeds.py` 训练（种子 2、3）。同
 整体的结论以 ours − nf 为准。三个种子只能粗略估计种子间的波动，标准差与区间按此理解，表注如实写明 run 数。
 
 **产物。** `result/seeds/*.csv`、`paper_assets/tables/seed_*.tex`、`paper_assets/figures/generated/seed_*`（清单见 README §11.3）。
+论文的表图取三次训练的均值：`scripts/run_15_paper_seeds.py` 用基础实验的同一套生成程序读入 `result/seeds/eval_results.csv`，
+写出 `result/seeds/paper/`、`paper_assets/tables/seeds/`、`paper_assets/figures/generated/seeds/`（README §8、§12）。
 可选诊断 `scripts/run_14_mask_switch.py`：FSHGRL 的各 run 在 15 个基准配置上评测期关掉掩码（不重训）与正常评测的对比。
 
 ## 8. 变更记录
