@@ -40,9 +40,10 @@
 19. **rollout 设备**：采集固定在 CPU（规避 Windows 显卡驱动 TDR 重启），PPO 更新在 `cuda:0`（不可用时 CPU）。
 20. **多进程采集**：`env.collector_workers > 0` 时各 worker 进程独立求解 HiGHS，数值与进程内路径逐位一致
     （`tests/test_collector.py`）；DQN / DDQN 的采集器与贪心评估仍在训练进程内，该键对它们无效。
-21. **检查点不入库**：`result/` 中的记录不含训练检查点。种子复现实验的 run 在评测后把评测所用的策略导出为 `policy.pt`
-    并入库（权重与配置，不含优化器状态；`eval.py --ckpt` 可直接读取），据此可不重训而重复评测；run 1 只有评测记录，
-    重跑它的评测（`run_07`、`run_10`）需先重新训练。`run_07` 与 `run_10` 遇到已有的评测记录时原样保留，不要求检查点。
+21. **检查点不入库**：`result/` 中的记录不含训练检查点。评测所用的策略导出为 `policy.pt` 并入库（权重与配置，不含优化器状态；
+    `eval.py --ckpt` 可直接读取），据此可不重训而重复评测：24 次训练中 22 次有策略文件，即全部 run 2、run 3 以及 FSHGRL 与
+    五个变体的 run 1；HSDDQN 与 HGNN-PPO 的 run 1 只有训练日志与评测记录，重跑它们的评测需先重新训练。`run_07` 与 `run_10`
+    遇到已有的评测记录时原样保留，不要求检查点。
 22. **run 与种子**：`result/<method>/run<k>/` 一律用种子 k（`scripts/_bootstrap.py` `run_seed`），写入快照；训练脚本对每个作业
     都显式传 `--seed`（`train.py` 不带参数时的缺省种子为 42，脚本不依赖它）。
 23. **完成判定**：训练器在 `finally` 中写 `train_meta.yaml`，被中断或出错的 run 也有该文件；脚本按 `stop_reason`
@@ -57,7 +58,9 @@
     评测按固定顺序进行，基准档的第一个算例是 `DDT500_num50`，所以带流体规划的方法在这一格的每决策时间偏高（FSHGRL 三次训练
     的均值 21.3 ms，其余十四个配置 13.3–14.2 ms）；不解 LP 的方法（NF、HGNN-PPO、HSDDQN）没有这一现象。论文正文说明了这一点。
 28. **由策略文件重新评测与软件版本**：贪心解码取候选得分的最大者，得分接近时不同版本 PyTorch 的浮点末位差异会改变所选动作，
-    此后整条回合随之不同。用记录的版本（Python 3.10、PyTorch 2.1.2）在另一台机器上重新评测 run 2、run 3 的 16 个策略，
-    528 条贪心回合的按期订单数与决策次数全部与记录相同（`result/seeds/policy_check.csv`）；换用 PyTorch 2.15 时 13 个策略仍
-    逐回合相同，FSHGRL-NG 的两个策略与 FSHGRL-NF 的 run 2 分别有 23、24、14 条回合的按期订单数不同
-    （`result/seeds/policy_check_pytorch215.csv`）。逐回合核验请用记录的版本（`tools/verify_policies.py`，README §12）。
+    此后整条回合随之不同。用记录的版本（Python 3.10、PyTorch 2.1.2）在另一台机器上重新评测仓库里的 22 个策略，
+    726 条贪心回合的按期订单数与决策次数全部与记录相同（`result/seeds/policy_check.csv`）；换用 PyTorch 2.15 时 16 个策略仍
+    逐回合相同，其余 6 个有回合的按期订单数不同：FSHGRL-NG 的 run 1、2、3 分别 28、23、24 条，FSHGRL-NF 的 run 2 有 14 条，
+    FSHGRL-NM 的 run 1 有 2 条，FSHGRL-NA 的 run 1 有 1 条（`result/seeds/policy_check_pytorch215.csv`，共 726 条中 634 条相同）。
+    因此一个策略文件在新版本下复现不出记录，并不说明它不是当时评测的策略；逐回合核验请用记录的版本
+    （`tools/verify_policies.py`，README §12）。

@@ -386,6 +386,7 @@ run 会以 `[WAIT]` 列出，统计表按已有的 run 计算，并在末尾打�
   `config_equals_first_run` 全为 True；
 - `result/seeds/integer_check.csv` 全部 `ok`；
 - 需要入库的新文件：`result/<method>/run2/`、`result/<method>/run3/`（含 `policy.pt`，每个 1–3.5 MB、16 个合计约 50 MB；
+  run 1 的策略文件另有 6 个：FSHGRL 与五个变体）；
   其余检查点已被 `.gitignore` 排除）、
   `result/seeds/`、`paper_assets/tables/seed_*`、`paper_assets/figures/generated/seed_*`。`policy.pt` 是评测所用策略的权重与配置，
   有了它可以不重训而重复评测，例如
@@ -443,13 +444,20 @@ python -m pytest -q tests/test_paper_products.py
 python tools/verify_policies.py
 ```
 
-仓库里的 `policy_check.csv` 是在训练集群以外的另一台机器上、用记录的版本（Python 3.10、PyTorch 2.1.2）对 run 2、run 3 的 16 个策略
-所做的核验：528 条贪心回合的按期订单数与决策次数全部与记录相同。换用 PyTorch 2.15 时，16 个策略中有 13 个仍逐回合相同，
-FSHGRL-NG 的两个策略与 FSHGRL-NF 的 run 2 有回合不同（`result/seeds/policy_check_pytorch215.csv`），所以逐回合核验要用记录的版本
-（`docs/known-issues.md` 第 28 条）。加上采样回合一并比对（采样依赖随机数发生器，同样要用记录的版本）：
+24 次训练中 22 次的策略文件在仓库里（HSDDQN 与 HGNN-PPO 的 run 1 没有策略文件，只有训练日志与评测记录）。仓库里的
+`policy_check.csv` 是在训练集群以外的另一台机器上、用记录的版本（Python 3.10、PyTorch 2.1.2）对这 22 个策略所做的核验：
+726 条贪心回合的按期订单数与决策次数全部与记录相同。换用 PyTorch 2.15 时，22 个策略中有 16 个仍逐回合相同，FSHGRL-NG 的三个
+策略、FSHGRL-NF 的 run 2 以及 FSHGRL-NA、FSHGRL-NM 的 run 1 有回合不同（`result/seeds/policy_check_pytorch215.csv`），所以逐回合
+核验要用记录的版本（`docs/known-issues.md` 第 28 条）。加上采样回合一并比对（采样依赖随机数发生器，同样要用记录的版本）：
 
 ```
 python tools/verify_policies.py --decode both --methods ours --runs 2
+```
+
+只核对指定算例（结果只打印、不写入仓库）：
+
+```
+python tools/verify_policies.py --methods ours --runs 1 --instances DDT500_num50 DDT1200_num100
 ```
 
 **第 3 层。** 重新训练：run 1 用 §5 的命令，run 2、run 3 用 §11 的命令；每个 run 的种子、生效配置、软件版本记录在它的

@@ -204,7 +204,7 @@ python scripts/run_15_paper_seeds.py
 
 1. 表图 ← 评测记录：`run_13`、`run_15`，以及 `python -m pytest -q tests/test_paper_products.py`（两版表格逐字节重生成）；
 2. 评测记录 ← 策略文件：`python tools/verify_policies.py`，用记录的版本（Python 3.10、PyTorch 2.1.2）；仓库里的
-   `result/seeds/policy_check.csv` 为 16 个策略、528 条贪心回合全部一致（`docs/known-issues.md` 第 28 条）；
+   `result/seeds/policy_check.csv` 为 22 个策略、726 条贪心回合全部一致（`docs/known-issues.md` 第 28 条）；
 3. 策略 ← 配置与种子：重新训练（§4、§10）。
 
 论文要素与代码的逐项对应见 `docs/paper-code-map.md`，由 `tests/test_docs.py` 检查其引用都存在。

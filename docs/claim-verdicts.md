@@ -9,7 +9,7 @@
 | FSHGRL 在 15 个未见基准配置上的平均达成率最高（表 7、8，图 13） | `seeds/seed_summary.csv`、`seeds/seed_friedman.csv` | **成立**：三次训练均值 0.4587（0.4804 / 0.4367 / 0.4591，标准差 0.022）；Friedman 平均秩 2.40 为最优，其次 NM 3.03 |
 | 流体引导带来增益（FSHGRL 对 NF；表 9） | `seeds/seed_paired.csv`、`seeds/seed_factorial.csv` | **成立**：+5.04 个百分点，W/T/L 14/0/1，Holm p = 0.0011，9 个种子配对中 8 个为正；训练池读数 +7.67 |
 | 增益主要来自流体节点特征（FSHGRL 对 NFe；表 9） | 同上 | **跨种子一致**：+4.49，W/T/L 15/0/0，Holm p = 0.0007，三个种子都为正，9 个配对全为正；无掩码时特征的作用 +4.71；训练池读数 +4.30 与 +7.47 |
-| 掩码单独的贡献（FSHGRL 对 NM；表 9、表 15） | 同上、`seeds/seed_mask_stats.csv`、`seeds/mask_switch.csv` | **方向为正、幅度小于种子波动**：有特征时 +0.33（逐种子 +4.91 / +0.73 / −4.64，W/T/L 9/0/6，Holm p = 0.76，9 个配对中 6 个为正），无特征时 +0.56；采样解码 +0.28 / +1.80；训练池读数 +0.19 / +3.36（无特征时三个种子 +5.76 / +4.26 / +0.08）。训练期剪掉 0.59–0.62% 的合法对，基准评测 0.44–0.80%；评测期关掉掩码改变 4–7 个配置的贪心回合，均值差不超过 0.2 个百分点。论文不把增益归于掩码 |
+| 掩码单独的贡献（FSHGRL 对 NM；表 9、表 15） | 同上、`seeds/seed_mask_stats.csv`、`seeds/mask_switch.csv` | **方向为正、幅度小于种子波动**：有特征时 +0.33（逐种子 +4.91 / +0.73 / −4.64，W/T/L 9/0/6，Holm p = 0.76，9 个配对中 6 个为正），无特征时 +0.56；采样解码 +0.28 / +1.80；训练池读数 +0.19 / +3.36（无特征时三个种子 +5.76 / +4.26 / +0.08）。训练期剪掉 0.59–0.62% 的合法对，基准评测 0.44–0.80%；评测期关掉掩码改变 6 / 7 / 4 个配置的贪心回合（三个种子），均值差不超过 0.2 个百分点。论文不把增益归于掩码 |
 | 图编码器与候选自注意力的作用（表 7、12） | `seeds/seed_paired.csv` | NG：+6.26，13/0/2，Holm p = 0.020，9/9 配对为正；NA：+3.00，12/0/3，Holm p = 0.020，7/9 配对为正 |
 | FSHGRL 高于五条规则（表 10、12） | `paper_assets/tables/seeds/comparison_pdr.tex`、`seeds/seed_paired.csv` | **成立**：0.459 对 RRC 0.416 / FIFO 0.385 / MOR 0.347 / MWKR 0.284 / Random 0.266，差值 4.3–19.3，Holm p ≤ 0.021，三次训练各自都高于每条规则 |
 | FSHGRL 高于学习型对比方法（表 11、12，附录 B） | `paper_assets/tables/seeds/comparison_drl.tex`、`seeds/seed_paired.csv` | **跨种子一致**：对 HSDDQN +6.04（14/0/1，Holm p = 0.0021），对 HGNN-PPO +5.73（14/0/1，Holm p = 0.0011），9 个配对全为正 |
@@ -23,7 +23,7 @@
 | 采样解码（附录 C） | `paper_assets/tables/seeds/sampled_decoding.tex` | FSHGRL 0.427、NM 0.424、NA 0.418 居前三，与贪心次序相同；采样均值比贪心低 1.1–12.9 个百分点 |
 | 每条贪心回合 S·η 为整数 | `seeds/integer_check.csv` | **成立**：1749 组（run × 算例 × 方法 × 解码）全部通过 |
 | 表格可由记录重新生成 | `tests/test_paper_products.py` | **成立**：单次训练版与三次训练均值版的表格逐字节重生成 |
-| 评测记录可由策略文件重新得到 | `seeds/policy_check.csv`、`tools/verify_policies.py` | **成立**（run 2、run 3 的 16 个策略，记录的软件版本，另一台机器）：528 条贪心回合的按期订单数与决策次数全部相同；版本的影响见 known-issues 28 |
+| 评测记录可由策略文件重新得到 | `seeds/policy_check.csv`、`tools/verify_policies.py` | **成立**（仓库里的 22 个策略，记录的软件版本，另一台机器）：726 条贪心回合的按期订单数与决策次数全部相同；HSDDQN 与 HGNN-PPO 的 run 1 没有策略文件；版本的影响见 known-issues 28 |
 | 各次训练只有种子不同 | `seeds/runs.csv` | **成立**：24 次训练的种子等于 run 序号，配置与 run 1 逐项相同 |
 | 超参表（表 6） | `paper_assets/tables/seeds/hyperparameters.tex`（由配置生成） | 与代码一致 |
 | 工业案例表 | 案例研究的原始记录（不由本仓库生成） | 不重做：现场使用文中的派工规则，表中最优规则结果即现场做法；表注说明该表的评估口径，其余表格为泛化型结果（known-issues 14） |
